@@ -164,4 +164,4 @@ cython_debug/
 
 .history/
 artifacts/*
-credentials.json
+ai_layer/data_ingestion/lagosmums-digital-products-b707ca8133cd.json

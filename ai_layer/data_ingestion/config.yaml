@@ -1,0 +1,12 @@
+blog_scraper:
+  base_search_url: "https://lagosmums.com/?s=Yetty"
+  output_dir: "artifacts/blog"
+  delay_seconds: 1  # polite delay between page scrapes
+  user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"  # optional, can help avoid blocking
+
+drive:
+  service_account_file: ai_layer/data_ingestion/lagosmums-digital-products-b707ca8133cd.json
+  scopes:
+    - https://www.googleapis.com/auth/drive.readonly
+  folder_id: 1RCP1_WBz_OkUxd3GkjzjqPamaoZsOoYY
+  artifacts_dir: artifacts/drive
