@@ -1,8 +1,16 @@
 blog_scraper:
-  base_search_url: "https://lagosmums.com/?s=Yetty"
+  urls:
+    - "https://lagosmums.com/what-every-parent-needs-to-know-about-teen-drug-abuse-early-signs-digital-triggers-and-brain-altering-effects/"
+    - "https://lagosmums.com/the-role-of-culture-and-parenting-in-narcissism/"
+    - "https://lagosmums.com/health-guru-on-social-media/"
+    - "https://lagosmums.com/sexual-harassment-breaking-the-myth-of-immunity/"
+    - "https://lagosmums.com/the-importance-of-emotional-intelligence-versus-iq/"
+    - "https://lagosmums.com/protecting-families-online-new-rules-on-illegal-content/"
+    - "https://lagosmums.com/terrific-twos-to-tech-savvy-teens/"
   output_dir: "artifacts/blog"
-  delay_seconds: 1  # polite delay between page scrapes
-  user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"  # optional, can help avoid blocking
+  delay_seconds: 1
+  user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+
 
 drive:
   service_account_file: ai_layer/data_ingestion/lagosmums-digital-products-b707ca8133cd.json
