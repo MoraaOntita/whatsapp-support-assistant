@@ -17,6 +17,7 @@ HEADERS = {"User-Agent": config.get("user_agent", "Mozilla/5.0")}
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 def extract_post_content(url):
+    """Extracts title and content from a single blog post URL."""
     try:
         response = requests.get(url, headers=HEADERS)
         if response.status_code != 200:
@@ -26,7 +27,7 @@ def extract_post_content(url):
         soup = BeautifulSoup(response.content, "html.parser")
 
         title_tag = soup.find("h1")
-        title = title_tag.text.strip() if title_tag else "Untitled"
+        title = title_tag.get_text(strip=True) if title_tag else "Untitled"
 
         content_div = soup.find("div", class_="entry-content")
         paragraphs = content_div.find_all("p") if content_div else []
@@ -38,19 +39,28 @@ def extract_post_content(url):
         return None, None
 
 def save_post(title, content, idx):
-    safe_title = "".join(c if c.isalnum() or c in " _-" else "_" for c in title[:50])
+    """Saves the post title and content to a .txt file."""
+    safe_title = "".join(c if c.isalnum() or c in " _-" else "_" for c in title[:50]).strip()
     filename = os.path.join(OUTPUT_DIR, f"{idx:03d}_{safe_title}.txt")
-    with open(filename, "w", encoding="utf-8") as f:
-        f.write(f"{title}\n\n{content}")
+
+    try:
+        with open(filename, "w", encoding="utf-8") as f:
+            f.write(f"{title}\n\n{content}")
+        print(f"💾 Saved: {filename}")
+    except Exception as e:
+        print(f"[ERROR] Failed to save {filename}: {e}")
 
 def scrape_from_config_urls():
-    print(f"✅ Starting to scrape {len(URLS)} specific URLs...")
+    """Scrapes all URLs specified in the config and saves the posts."""
+    print(f"🚀 Starting to scrape {len(URLS)} blog posts...")
 
     for idx, url in enumerate(URLS):
-        print(f"[{idx+1}/{len(URLS)}] Extracting: {url}")
+        print(f"[{idx+1}/{len(URLS)}] Scraping: {url}")
         title, content = extract_post_content(url)
         if title and content:
             save_post(title, content, idx)
+        else:
+            print(f"[SKIPPED] Could not extract content from: {url}")
         time.sleep(DELAY)
 
     print(f"✅ Completed scraping and saving blog posts.")

@@ -1,0 +1,7 @@
+chunking:
+  input_dirs:
+    blog: artifacts/blog
+    drive: artifacts/drive
+  chunk_size: 512
+  chunk_overlap: 50
+  output_path: artifacts/chunks.json
