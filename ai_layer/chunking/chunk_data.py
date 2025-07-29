@@ -1,58 +1,43 @@
-import os
 import json
-import yaml
 from pathlib import Path
+from typing import List
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.schema import Document
+from chunking.utils import load_config, load_text_files, save_chunks
+from chunking.logger import get_logger
 
-# --- Load config ---
-with open("ai_layer/chunking/config.yaml", "r") as f:
-    config = yaml.safe_load(f)["chunking"]
+logger = get_logger(__name__)
 
-BLOG_DIR = config["input_dirs"]["blog"]
-DRIVE_DIR = config["input_dirs"]["drive"]
-CHUNK_SIZE = config.get("chunk_size", 512)
-CHUNK_OVERLAP = config.get("chunk_overlap", 50)
-OUTPUT_PATH = config.get("output_path", "artifacts/chunks.json")
-
-def load_text_files(directory: str):
-    docs = []
-    for file in Path(directory).rglob("*.txt"):
-        with open(file, "r", encoding="utf-8") as f:
-            lines = f.read().splitlines()
-            text = "\n".join(lines)
-            title = lines[0].strip() if lines else ""
-
-            metadata = {
-                "title": title,
-                "source_type": "blog" if "blog" in str(file).lower() else "drive"
-            }
-
-            docs.append(Document(text=text, metadata=metadata))
-    return docs
-
-def chunk_documents(documents, chunk_size=512, chunk_overlap=50):
+def chunk_documents(documents: List[Document], chunk_size: int, chunk_overlap: int):
     splitter = SentenceSplitter(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
-    nodes = []
+    chunks = []
     for doc in documents:
-        chunks = splitter.get_nodes_from_documents([doc])
-        nodes.extend(chunks)
-    return nodes
+        try:
+            chunks.extend(splitter.get_nodes_from_documents([doc]))
+        except Exception as e:
+            logger.exception(f"Failed to chunk document {doc.metadata.get('title', 'unknown')}: {e}")
+    return chunks
 
-def save_chunks(chunks, output_path):
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    with open(output_path, "w", encoding="utf-8") as f:
-        json.dump([chunk.to_dict() for chunk in chunks], f, ensure_ascii=False, indent=2)
+async def process_chunking(config_path: Path):
+    try:
+        config = load_config(config_path)["chunking"]
 
-if __name__ == "__main__":
-    blog_docs = load_text_files(BLOG_DIR)
-    drive_docs = load_text_files(DRIVE_DIR)
+        blog_dir = config["input_dirs"]["blog"]
+        drive_dir = config["input_dirs"]["drive"]
+        output_path = config["output_path"]
+        chunk_size = config.get("chunk_size", 512)
+        chunk_overlap = config.get("chunk_overlap", 50)
 
-    all_docs = blog_docs + drive_docs
-    print(f"Loaded {len(all_docs)} documents.")
+        blog_docs = load_text_files(blog_dir, source_type="blog")
+        drive_docs = load_text_files(drive_dir, source_type="drive")
+        all_docs = blog_docs + drive_docs
+        logger.info(f"Loaded {len(all_docs)} documents.")
 
-    chunks = chunk_documents(all_docs, CHUNK_SIZE, CHUNK_OVERLAP)
-    print(f"Generated {len(chunks)} chunks.")
+        chunks = chunk_documents(all_docs, chunk_size, chunk_overlap)
+        logger.info(f"Generated {len(chunks)} chunks.")
 
-    save_chunks(chunks, OUTPUT_PATH)
-    print(f"Chunks saved to {OUTPUT_PATH}")
+        save_chunks(chunks, output_path)
+        logger.info(f"Chunks saved to {output_path}")
+
+    except Exception as e:
+        logger.exception(f"Unexpected error in process_chunking: {e}")

@@ -6,6 +6,7 @@ from pathlib import Path
 from data_ingestion.drive.drive_ingest import process_drive_documents
 from data_ingestion.blogs.blog_scraper import scrape_all
 from data_ingestion.logger import setup_logger
+from chunking.chunk_data import process_chunking
 
 def main():
     setup_logger()
@@ -21,22 +22,30 @@ def main():
     )
 
     args = parser.parse_args()
-    config_path = Path(__file__).parent / "data_ingestion" / "config.yaml"
 
-    if not config_path.exists():
-        logger.error(f"Config file not found: {config_path}")
+    drive_config_path = Path(__file__).parent / "data_ingestion" / "config.yaml"
+    chunking_config_path = Path(__file__).parent / "chunking" / "config.yaml"
+
+    if not drive_config_path.exists():
+        logger.error(f"Drive/blog config file not found: {drive_config_path}")
+        return
+    if not chunking_config_path.exists():
+        logger.error(f"Chunking config file not found: {chunking_config_path}")
         return
 
     try:
         logger.info(f"Starting ingestion for source: {args.source}")
 
         if args.source in ["drive", "all"]:
-            process_drive_documents(config_path)
+            process_drive_documents(drive_config_path)
 
         if args.source in ["blog", "all"]:
-            asyncio.run(scrape_all(config_path))  # ✅ Properly run the async blog scraper
+            scrape_all(drive_config_path)
 
-        logger.info("Ingestion process completed successfully.")
+        logger.info("Starting chunking process...")
+        asyncio.run(process_chunking(chunking_config_path))
+
+        logger.info("Pipeline completed successfully.")
 
     except Exception as e:
         logger.exception(f"Unexpected error in main: {e}")
