@@ -7,9 +7,24 @@ blog_scraper:
     - "https://lagosmums.com/the-importance-of-emotional-intelligence-versus-iq/"
     - "https://lagosmums.com/protecting-families-online-new-rules-on-illegal-content/"
     - "https://lagosmums.com/terrific-twos-to-tech-savvy-teens/"
+    - "https://lagosmums.com/are-you-ready-to-be-hired-in-an-ai-driven-world/"
+    - "https://lagosmums.com/communication-starting-from-home/"
+    - "https://lagosmums.com/empowering-teens-the-apas-guide-to-healthy-video-viewing/"
+    - "https://lagosmums.com/understanding-ai-and-the-effects-on-your-child/"
+    - "https://lagosmums.com/parents-most-common-questions/"
+    - "https://lagosmums.com/what-parents-need-to-know-about-sextortion/"
+    - "https://lagosmums.com/how-to-avoid-social-media-brain-drain-over-the-summer/"
+    - "https://lagosmums.com/how-parents-can-choose-the-best-boarding-school-abroad-for-their-children/"
+    - "https://lagosmums.com/childs-mental-health/"
+    - "https://lagosmums.com/technology-and-social-media-empower-people-with-learning-disabilities/"
+    - "https://lagosmums.com/social-media-for-good/"
+    - "https://lagosmums.com/what-to-consider-when-picking-extracurricular-activities-for-your-child/"
+    - "https://lagosmums.com/effective-parenting-in-an-e-village/"
+    - "https://lagosmums.com/12-top-parenting-online-posts/"
   output_dir: "artifacts/blog"
   delay_seconds: 1
   user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+
 
 
 drive:
