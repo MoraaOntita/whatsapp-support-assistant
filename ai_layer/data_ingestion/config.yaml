@@ -28,7 +28,7 @@ blog_scraper:
 
 
 drive:
-  service_account_file: ai_layer/data_ingestion/lagosmums-digital-products-b707ca8133cd.json
+  service_account_file: ai_layer/data_ingestion/drive/lagosmums-digital-products-b707ca8133cd.json
   scopes:
     - https://www.googleapis.com/auth/drive.readonly
   folder_id: 1RCP1_WBz_OkUxd3GkjzjqPamaoZsOoYY
