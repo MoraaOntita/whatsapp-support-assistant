@@ -1,35 +1,67 @@
-import os
+import asyncio
 import json
+import logging
+from pathlib import Path
+from typing import List
+
 from llama_index.core import VectorStoreIndex, Settings, StorageContext, Document
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 
+from embeddings.config_loader import load_config
+from embeddings.logger import setup_logger
 
-def load_chunks(json_path: str) -> list[Document]:
-    with open(json_path, "r") as f:
-        data = json.load(f)
-    return [Document.from_dict(chunk) for chunk in data]
+logger = logging.getLogger(__name__)
 
+async def load_chunks(json_path: Path) -> List[Document]:
+    """
+    Load pre-chunked documents from a JSON file.
+    """
+    try:
+        with json_path.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+        return [Document.from_dict(chunk) for chunk in data]
+    except Exception as e:
+        logger.error(f"Failed to load chunks from {json_path}: {e}")
+        raise
 
-def generate_embeddings(
-    chunks_path: str = "artifacts/chunks.json",
-    model_name: str = "BAAI/bge-small-en-v1.5",
-    persist_dir: str = "artifacts/vector_index"
-):
-    print("Loading chunks...")
-    documents = load_chunks(chunks_path)
+async def generate_embeddings(config_path: Path) -> None:
+    """
+    Generate embeddings and save vector index.
+    """
+    config = load_config(config_path)
+    chunks_path = Path(config["embedding"]["chunks_path"])
+    persist_dir = Path(config["embedding"]["persist_dir"])
+    model_name = config["embedding"]["model_name"]
 
-    print(f"Loading embedding model: {model_name}...")
+    logger.info("Loading document chunks...")
+    documents = await load_chunks(chunks_path)
+
+    logger.info(f"Loading embedding model: {model_name}")
     embed_model = HuggingFaceEmbedding(model_name=model_name)
-    Settings.embed_model = embed_model  # Global setting
+    Settings.embed_model = embed_model  # Set global embedding model
 
-    print("Building vector index...")
+    logger.info("Building vector index...")
     index = VectorStoreIndex.from_documents(documents)
 
-    print(f"Saving index to {persist_dir}...")
-    index.storage_context.persist(persist_dir=persist_dir)
+    logger.info(f"Persisting index to {persist_dir}")
+    persist_dir.mkdir(parents=True, exist_ok=True)
+    index.storage_context.persist(persist_dir=str(persist_dir))
 
-    print("Embeddings generation complete.")
-
+    logger.info("Embeddings generation complete.")
 
 if __name__ == "__main__":
-    generate_embeddings()
+    import argparse
+    setup_logger()
+    parser = argparse.ArgumentParser(description="Generate vector embeddings from preprocessed chunks")
+    parser.add_argument(
+        "--config", 
+        type=Path, 
+        required=True, 
+        help="Path to YAML config file"
+    )
+    args = parser.parse_args()
+
+    try:
+        asyncio.run(generate_embeddings(args.config))
+    except Exception as e:
+        logger.exception(f"Embedding generation failed: {e}")
