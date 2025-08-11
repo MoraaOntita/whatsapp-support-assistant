@@ -1,6 +1,4 @@
 embedding:
-  chunks_path: artifacts/chunks.json
-  persist_dir: artifacts/vector_index
   model_name: text-embedding-3-small
 
 pinecone:

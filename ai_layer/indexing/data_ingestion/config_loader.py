@@ -1,9 +1,13 @@
 import yaml
 from pathlib import Path
+from typing import Any, Union
 
-def load_config(config_path: Path) -> dict:
-    """Load configuration from a YAML file."""
-    if not config_path.exists():
-        raise FileNotFoundError(f"Config file not found: {config_path}")
-    with config_path.open("r") as f:
-        return yaml.safe_load(f)
+def load_config(path: Union[str, Path]) -> dict[str, Any]:
+    """
+    Load YAML config from a given path (string or Path).
+    """
+    path = Path(path)  # Convert to Path if it's a string
+    if not path.exists():
+        raise FileNotFoundError(f"Config file not found: {path}")
+    with path.open("r", encoding="utf-8") as file:
+        return yaml.safe_load(file)

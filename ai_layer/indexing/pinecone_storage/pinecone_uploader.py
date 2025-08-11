@@ -1,95 +1,86 @@
 import asyncio
-import json
 import logging
 import os
+from typing import List, Optional
 from pathlib import Path
-from typing import List
 
 from dotenv import load_dotenv
-from llama_index.core import Document, Settings
-from llama_index.embeddings.openai import OpenAIEmbedding
-from llama_index.vector_stores.pinecone import PineconeVectorStore
-
+from llama_index.core import Document
 from pinecone import Pinecone, ServerlessSpec
-
-from embeddings.config_loader import load_config
-from embeddings.logger import setup_logger
+import yaml
 
 load_dotenv()
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s - %(message)s")
 logger = logging.getLogger(__name__)
 
-async def load_chunks(json_path: Path) -> List[Document]:
-    try:
-        with json_path.open("r", encoding="utf-8") as f:
-            data = json.load(f)
-        return [Document.from_dict(chunk) for chunk in data]
-    except Exception as e:
-        logger.error(f"Failed to load chunks from {json_path}: {e}")
-        raise
+async def upload_to_pinecone(
+    documents: List[Document],
+    index_name: Optional[str] = None,
+    environment: Optional[str] = None,
+    metric: Optional[str] = None,
+    dimension: Optional[int] = None,
+):
+    """
+    Upload pre-embedded Document objects to Pinecone index.
+    Loads dimension and metric from config.yaml if not provided.
+    Creates index if it doesn't exist.
+    """
+    if not documents:
+        raise ValueError("No documents provided for upload.")
 
-async def upload_to_pinecone(config_path: Path):
-    config = load_config(config_path)
-    chunks_path = Path(config["embedding"]["chunks_path"])
-    model_name = config["embedding"]["model_name"]
+    index_name = index_name or os.getenv("PINECONE_INDEX_NAME")
+    environment = environment or os.getenv("PINECONE_ENVIRONMENT")
+    api_key = os.getenv("PINECONE_API_KEY")
 
-    index_name = os.getenv("PINECONE_INDEX_NAME")
-    environment = os.getenv("PINECONE_ENVIRONMENT")
-
+    if not api_key:
+        raise ValueError("Missing Pinecone API key (PINECONE_API_KEY).")
     if not index_name or not environment:
-        raise ValueError("Missing PINECONE_INDEX_NAME or PINECONE_ENVIRONMENT in environment variables.")
+        raise ValueError("Missing index_name or environment. Provide via arguments or .env file.")
 
-    dimension = config["pinecone"]["dimension"]
-    metric = config["pinecone"]["metric"]
+    if dimension is None or metric is None:
+        config_path = Path(__file__).parent.parent / "embeddings" / "config.yaml"
+        with config_path.open("r") as f:
+            config = yaml.safe_load(f)
+        dimension = dimension or config.get("pinecone", {}).get("dimension")
+        metric = metric or config.get("pinecone", {}).get("metric", "cosine")
 
-    documents = await load_chunks(chunks_path)
+    if not isinstance(dimension, int) or dimension <= 0:
+        raise ValueError(f"Invalid dimension: {dimension}")
 
-    # Set embedding model
-    embed_model = OpenAIEmbedding(
-        model=model_name,
-        api_key=os.getenv("OPENAI_API_KEY"),
-    )
-    Settings.embed_model = embed_model
+    logger.info(f"Creating Pinecone client with index '{index_name}', dimension={dimension}, metric={metric}, env={environment}")
 
-    # Initialize Pinecone
-    pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
-    existing_indexes = [index.name for index in pc.list_indexes().indexes]
+    pc = Pinecone(api_key=api_key)
+    existing_indexes = [idx.name for idx in pc.list_indexes().indexes]
 
     if index_name not in existing_indexes:
-        logger.info(f"Creating Pinecone index: {index_name}")
+        logger.info(f"Pinecone index '{index_name}' not found. Creating new index...")
         pc.create_index(
             name=index_name,
             dimension=dimension,
             metric=metric,
-            spec=ServerlessSpec(cloud="aws", region=environment)
+            vector_type="dense",
+            spec=ServerlessSpec(cloud="aws", region=environment),
         )
+        await asyncio.sleep(5)
 
-    logger.info("Connecting to Pinecone vector store...")
-    vector_store = PineconeVectorStore(
-        pinecone_index=pc.Index(index_name)
-    )
+    logger.info(f"Connecting to Pinecone index '{index_name}'...")
+    pinecone_index = pc.Index(index_name)
 
-    logger.info("Indexing documents to Pinecone...")
-    from llama_index.core import VectorStoreIndex
-    index = VectorStoreIndex.from_documents(
-        documents,
-        vector_store=vector_store
-    )
+    vectors = []
+    for i, doc in enumerate(documents):
+        embedding = doc.metadata.get("embedding")
+        if embedding is None:
+            raise ValueError(f"Document {i} missing embedding for upload.")
+
+        # Copy metadata and remove the embedding key before sending metadata to Pinecone
+        metadata = dict(doc.metadata)  # shallow copy
+        metadata.pop("embedding", None)
+
+        vector_id = f"doc_{i}"
+        vectors.append((vector_id, embedding, metadata))
+
+    logger.info(f"Upserting {len(vectors)} vectors to Pinecone index '{index_name}'...")
+    await asyncio.to_thread(pinecone_index.upsert, vectors)
 
     logger.info("Upload to Pinecone complete.")
-
-if __name__ == "__main__":
-    import argparse
-    setup_logger()
-    parser = argparse.ArgumentParser(description="Upload embeddings to Pinecone")
-    parser.add_argument(
-        "--config",
-        type=Path,
-        required=True,
-        help="Path to YAML config file"
-    )
-    args = parser.parse_args()
-
-    try:
-        asyncio.run(upload_to_pinecone(args.config))
-    except Exception as e:
-        logger.exception(f"Pinecone upload failed: {e}")

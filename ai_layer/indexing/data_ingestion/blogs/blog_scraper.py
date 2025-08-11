@@ -2,7 +2,7 @@ import asyncio
 from pathlib import Path
 from data_ingestion.config_loader import load_config
 from data_ingestion.blogs.scraper_utils import (
-    fetch_content, extract_title_and_body, save_to_file
+    fetch_content, extract_title_and_body
 )
 from data_ingestion.logger import get_logger
 import httpx
@@ -20,13 +20,13 @@ async def scrape_all(config_path: Path):
     timeout = scraper_config.get("timeout", 10)
     retries = scraper_config.get("retries", 3)
     backoff = scraper_config.get("retry_backoff", 1)
-    output_dir = Path(scraper_config.get("output_dir", "artifacts/blog"))
 
     if not urls:
         logger.warning("No URLs found in config. Exiting.")
-        return
+        return []
 
     headers = {"User-Agent": user_agent}
+    results = []
 
     logger.info(f"Starting to scrape {len(urls)} blog posts...")
 
@@ -43,11 +43,14 @@ async def scrape_all(config_path: Path):
                 logger.warning(f"[EMPTY] No body content for: {url}")
                 continue
 
-            save_to_file(title, content, idx, output_dir)
+            results.append({"title": title, "content": content, "url": url})
             time.sleep(delay)
 
     logger.info("Completed blog scraping.")
+    return results
 
 if __name__ == "__main__":
     CONFIG_PATH = Path(__file__).parent.parent / "config.yaml"
-    asyncio.run(scrape_all(CONFIG_PATH))
+    scraped_data = asyncio.run(scrape_all(CONFIG_PATH))
+    for item in scraped_data:
+        print(f"Title: {item['title']}")

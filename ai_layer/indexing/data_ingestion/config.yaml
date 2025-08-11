@@ -21,7 +21,6 @@ blog_scraper:
     - "https://lagosmums.com/what-to-consider-when-picking-extracurricular-activities-for-your-child/"
     - "https://lagosmums.com/effective-parenting-in-an-e-village/"
     - "https://lagosmums.com/12-top-parenting-online-posts/"
-  output_dir: "artifacts/blog"
   delay_seconds: 1
   user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
 
@@ -32,4 +31,9 @@ drive:
   scopes:
     - https://www.googleapis.com/auth/drive.readonly
   folder_id: 1RCP1_WBz_OkUxd3GkjzjqPamaoZsOoYY
-  artifacts_dir: artifacts/drive
+
+transcription:
+    model_size: "tiny"         # whisper model sizes: tiny, base, small, medium, large
+    use_faster_whisper: true  # if true, use faster-whisper instead of whisper
+    max_workers: 4            # concurrency for parallel processing
+    omp_num_threads: 4        # for CPU threading optimizations
