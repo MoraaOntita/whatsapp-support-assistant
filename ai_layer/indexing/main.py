@@ -8,6 +8,7 @@ from data_ingestion.blogs.blog_scraper import scrape_all
 from data_ingestion.logger import setup_logger
 from chunking.chunk_data import process_chunking
 from embeddings.generate_embeddings import generate_embeddings
+from pinecone_storage.pinecone_uploader import upload_to_pinecone
 
 
 async def main():
@@ -64,6 +65,11 @@ async def main():
         logger.info("---- Step 4: Generating Embeddings ----")
         await generate_embeddings(embedding_config_path)
         logger.info("Embedding generation completed.\n")
+
+        logger.info("---- Step 5: Uploading to Pinecone ----")
+        await upload_to_pinecone(embedding_config_path)
+        logger.info("Pinecone upload completed.\n")
+
 
         logger.info("========== PIPELINE COMPLETED SUCCESSFULLY ==========")
 
