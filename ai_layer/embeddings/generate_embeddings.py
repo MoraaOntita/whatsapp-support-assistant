@@ -1,14 +1,19 @@
 import asyncio
 import json
+import os
 import logging
 from pathlib import Path
 from typing import List
 
 from llama_index.core import VectorStoreIndex, Settings, StorageContext, Document
-from llama_index.embeddings.huggingface import HuggingFaceEmbedding
+from llama_index.embeddings.openai import OpenAIEmbedding
 
 from embeddings.config_loader import load_config
 from embeddings.logger import setup_logger
+
+from dotenv import load_dotenv
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +30,11 @@ async def load_chunks(json_path: Path) -> List[Document]:
         raise
 
 async def generate_embeddings(config_path: Path) -> None:
-    """
-    Generate embeddings and save vector index.
-    """
+    setup_logger()  # ← Add this line
+
+    logger = logging.getLogger(__name__)
+    logger.info("Entered generate_embeddings()")
+
     config = load_config(config_path)
     chunks_path = Path(config["embedding"]["chunks_path"])
     persist_dir = Path(config["embedding"]["persist_dir"])
@@ -37,8 +44,11 @@ async def generate_embeddings(config_path: Path) -> None:
     documents = await load_chunks(chunks_path)
 
     logger.info(f"Loading embedding model: {model_name}")
-    embed_model = HuggingFaceEmbedding(model_name=model_name)
-    Settings.embed_model = embed_model  # Set global embedding model
+    embed_model = OpenAIEmbedding(
+        model=model_name,
+        api_key=os.getenv("OPENAI_API_KEY")
+    )
+    Settings.embed_model = embed_model
 
     logger.info("Building vector index...")
     index = VectorStoreIndex.from_documents(documents)

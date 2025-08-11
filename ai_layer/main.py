@@ -29,6 +29,11 @@ async def main():
     chunking_config_path = Path(__file__).parent / "chunking" / "config.yaml"
     embedding_config_path = Path(__file__).parent / "embeddings" / "config.yaml"
 
+    logger.info(f"Selected source: {args.source}")
+    logger.info(f"Drive config path: {drive_config_path}")
+    logger.info(f"Chunking config path: {chunking_config_path}")
+    logger.info(f"Embedding config path: {embedding_config_path}")
+
     if not drive_config_path.exists():
         logger.error(f"Drive/blog config file not found: {drive_config_path}")
         return
@@ -40,24 +45,30 @@ async def main():
         return
 
     try:
-        logger.info(f"Starting ingestion for source: {args.source}")
+        logger.info("========== PIPELINE STARTED ==========")
 
         if args.source in ["drive", "all"]:
+            logger.info("---- Step 1: Drive Ingestion ----")
             process_drive_documents(drive_config_path)
+            logger.info("Drive ingestion completed.\n")
 
         if args.source in ["blog", "all"]:
+            logger.info("---- Step 2: Blog Scraping ----")
             await scrape_all(drive_config_path)
+            logger.info("Blog scraping completed.\n")
 
-        logger.info("Starting chunking process...")
+        logger.info("---- Step 3: Chunking Documents ----")
         await process_chunking(chunking_config_path)
+        logger.info("Chunking process completed.\n")
 
-        logger.info("Starting embedding process...")
+        logger.info("---- Step 4: Generating Embeddings ----")
         await generate_embeddings(embedding_config_path)
+        logger.info("Embedding generation completed.\n")
 
-        logger.info("Pipeline completed successfully.")
+        logger.info("========== PIPELINE COMPLETED SUCCESSFULLY ==========")
 
     except Exception as e:
-        logger.exception(f"Unexpected error in main: {e}")
+        logger.exception(f"❌ Pipeline failed due to unexpected error: {e}")
 
 
 if __name__ == "__main__":

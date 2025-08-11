@@ -1,4 +1,8 @@
 embedding:
   chunks_path: artifacts/chunks.json
   persist_dir: artifacts/vector_index
-  model_name: BAAI/bge-small-en-v1.5
+  model_name: text-embedding-3-small
+
+pinecone:
+  dimension: 1536
+  metric: cosine
