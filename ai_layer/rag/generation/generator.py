@@ -2,58 +2,41 @@ import os
 import logging
 import asyncio
 from typing import Any, Dict, List, Optional
+from hashlib import sha256
 
 from openai import OpenAI
 from ai_layer.rag.generation.prompts import build_messages
 
 logger = logging.getLogger(__name__)
 
-
 class RAGGenerator:
-    """
-    RAG generator component.
-    Responsible for turning a user query + retrieved matches into a final answer via an LLM.
-
-    Example:
-        gen = RAGGenerator(config)
-        answer = await gen.generate(query, matches)
-    """
-
     def __init__(self, config: Dict[str, Any], api_key: Optional[str] = None):
         if not isinstance(config, dict):
             raise ValueError("config must be a dict (load_config() result)")
 
         gen_cfg = config.get("generation", {})
 
-        # Generation config with sensible defaults
-        self.model: str = gen_cfg.get("model", "gpt-4.1-mini")
-        self.temperature: float = float(gen_cfg.get("temperature", 0.3))
-        self.max_tokens: int = int(
-            gen_cfg.get("max_completion_tokens", gen_cfg.get("max_tokens", 512))
-        )
-        self.timeout: int = int(gen_cfg.get("timeout_seconds", 30))
+        self.model: str = gen_cfg.get("model", "gpt-4o-mini")
+        self.temperature: float = float(gen_cfg.get("temperature", 0.7))
+        self.max_tokens: int = int(gen_cfg.get("max_completion_tokens", gen_cfg.get("max_tokens", 512)))
+        self.timeout: int = int(gen_cfg.get("timeout", 30))
         self.max_retries: int = int(gen_cfg.get("max_retries", 3))
-        self.backoff_base: float = float(gen_cfg.get("backoff_base_seconds", 1.0))
+        self.backoff_base: float = float(gen_cfg.get("backoff_base", 1.0))
 
-        # API key from argument or environment
         self.api_key = api_key or os.getenv("OPENAI_API_KEY")
         if not self.api_key:
             raise EnvironmentError("OPENAI_API_KEY is required (env or passed into RAGGenerator)")
 
-        # OpenAI client
         self.client = OpenAI(api_key=self.api_key)
+
+        self._answer_cache: Dict[str, str] = {}
 
         logger.debug(
             "RAGGenerator initialized: model=%s temp=%s max_tokens=%s timeout=%s retries=%s",
             self.model, self.temperature, self.max_tokens, self.timeout, self.max_retries,
         )
 
-    @staticmethod
-    def _extract_text_from_match(match: Any) -> str:
-        """
-        Extract a text string from a retrieval match.
-        Defensive to support various return shapes.
-        """
+    def _extract_text_from_match(self, match: Any) -> str:
         if hasattr(match, "page_content"):
             try:
                 return (match.page_content or "").strip()
@@ -81,68 +64,84 @@ class RAGGenerator:
         except Exception:
             return ""
 
-    async def generate(self, query: str, matches: List[Any]) -> str:
-        """
-        Generate an answer based on the query and retrieved matches.
-        """
+    def _hash_inputs(self, query: str, retrieved_texts: List[str]) -> str:
+        combined = query + "|" + "|".join(retrieved_texts)
+        return sha256(combined.encode("utf-8")).hexdigest()
+
+    async def _generate_completion(self, messages, streaming=False):
+        if streaming:
+            collected_chunks = []
+
+            def sync_stream():
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=messages,
+                    temperature=self.temperature,
+                    max_tokens=self.max_tokens,
+                    timeout=self.timeout,
+                    stream=True,
+                )
+                collected_chunks = []
+                for chunk in response:
+                    delta = getattr(chunk.choices[0].delta, "content", "") or ""
+                    collected_chunks.append(delta)
+                return "".join(collected_chunks).strip()
+
+            content = await asyncio.to_thread(sync_stream)
+            return content
+
+        else:
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                timeout=self.timeout,
+            )
+            return response.choices[0].message.content.strip()
+
+
+
+    async def generate(self, query: str, matches: List[Any], use_streaming: bool = False) -> str:
         if not isinstance(query, str) or not query.strip():
             logger.warning("Empty/invalid query passed to generate()")
             return "Query cannot be empty."
 
-        retrieved_texts: List[str] = []
-        for m in matches or []:
-            text = self._extract_text_from_match(m)
-            if text:
-                retrieved_texts.append(text)
-
+        retrieved_texts = [self._extract_text_from_match(m) for m in (matches or []) if self._extract_text_from_match(m)]
         if not retrieved_texts:
             logger.info("No retrieved context provided to generator.")
             return "No relevant context found."
+
+        cache_key = self._hash_inputs(query, retrieved_texts)
+        if cache_key in self._answer_cache:
+            logger.info("Cache hit for generated answer.")
+            return self._answer_cache[cache_key]
 
         messages = build_messages(query, retrieved_texts)
 
         attempt = 0
         last_exception: Optional[Exception] = None
+
         while attempt < self.max_retries:
             attempt += 1
             try:
-                logger.info("Calling OpenAI (model=%s) attempt=%d/%d", self.model, attempt, self.max_retries)
+                logger.info(f"Calling OpenAI (model={self.model}) attempt {attempt}/{self.max_retries} (streaming={use_streaming})")
+                content = await self._generate_completion(messages, streaming=use_streaming)
+                logger.info(f"Generation successful (attempt={attempt}) length={len(content)} chars")
 
-                response = await asyncio.to_thread(
-                    self.client.chat.completions.create,
-                    model=self.model,
-                    messages=messages,
-                    temperature=self.temperature,
-                    max_completion_tokens=self.max_tokens,
-                    timeout=self.timeout
-                )
-
-                if not response:
-                    raise RuntimeError("OpenAI client returned empty response")
-
-                content = ""
-                try:
-                    content = response.choices[0].message.content.strip()
-                except Exception:
-                    try:
-                        content = response["choices"][0]["message"]["content"].strip()
-                    except Exception:
-                        content = str(response).strip()
-
-                logger.info("Generation successful (attempt=%d) length=%d chars", attempt, len(content))
+                self._answer_cache[cache_key] = content
                 return content
 
             except Exception as exc:
                 last_exception = exc
-                logger.exception("Generation attempt %d/%d failed: %s", attempt, self.max_retries, exc)
-
+                logger.exception(f"Generation attempt {attempt}/{self.max_retries} failed: {exc}")
                 if attempt < self.max_retries:
                     backoff = self.backoff_base * (2 ** (attempt - 1))
-                    logger.debug("Sleeping for %.2f seconds before retry", backoff)
+                    logger.debug(f"Sleeping for {backoff:.2f} seconds before retry")
                     await asyncio.sleep(backoff)
                 else:
                     logger.error("Max retries reached for generation.")
 
-        msg = f"Failed to generate answer after {self.max_retries} attempts: {last_exception}"
-        logger.error(msg)
-        return msg
+        error_msg = f"Failed to generate answer after {self.max_retries} attempts: {last_exception}"
+        logger.error(error_msg)
+        return error_msg

@@ -16,3 +16,42 @@ logging:
   level: INFO
   format: "[%(asctime)s] [%(levelname)s] %(name)s - %(message)s"
   datefmt: "%Y-%m-%d %H:%M:%S"
+
+pipeline:
+  - name: index_optimization
+    module: IndexOptimizationModule
+    params:
+      max_latency_ms: 100
+
+  - name: query_expansion
+    module: QueryExpansionModule
+    params:
+      enabled: true
+      expansion_terms:
+        - "AI"
+        - "retrieval"
+        - "embedding"
+
+  - name: dynamic_embeddings
+    module: DynamicEmbeddingsModule
+    params:
+      default_model: "text-embedding-3-small"
+      domain_models:
+        medical: "med-embedding-v1"
+        finance: "fin-embedding-v2"
+  
+  - name: hybrid_search
+    module: HybridSearchModule
+    params:
+      sparse_weight: 0.6
+      dense_weight: 0.4
+
+  - name: reranking
+    module: RerankingModule
+    params:
+      max_results: 10
+
+  - name: context_expansion
+    module: ContextExpansionModule
+    params:
+      max_expansion: 3

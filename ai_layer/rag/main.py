@@ -1,41 +1,48 @@
 import asyncio
 import logging
+
 from ai_layer.rag.config_loader import load_config
-from ai_layer.rag.retrieval.retriever import RAGRetriever
+from ai_layer.rag.retrieval.retriever import LagosMumsRetriever
 from ai_layer.rag.generation.generator import RAGGenerator
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 async def run_rag_pipeline():
-    """
-    Run the retrieval + generation pipeline in an interactive loop.
-    """
     config = load_config()
 
-    retriever = RAGRetriever(config)
-    generator = RAGGenerator(config=config)  # Pass full config dict here
+    query_rewriter = None
+    reranker = None
+    context_expander = None
+
+    retriever = LagosMumsRetriever(
+        config=config,
+        query_rewriter=query_rewriter,
+        reranker=reranker,
+        context_expander=context_expander
+    )
+    generator = RAGGenerator(config=config)
 
     print("Welcome to LagosMum AI RAG! Type 'exit' to quit.")
 
     while True:
-        query = input("\nEnter your query: ")
-        if query.strip().lower() == "exit":
+        query = input("\nEnter your query: ").strip()
+        if query.lower() == "exit":
             logger.info("Shutting down RAG pipeline.")
             break
-        if not query.strip():
+        if not query:
             logger.warning("Empty query received.")
+            print("Please enter a non-empty query.")
             continue
 
         try:
-            # Step 1: Retrieval
             matches = await retriever.retrieve(query)
             if not matches:
                 print("No results found.")
                 continue
 
-            # Step 2: Generation
-            answer = await generator.generate(query, matches)
+            # Enable streaming by setting use_streaming=True
+            answer = await generator.generate(query, matches, use_streaming=True)
 
             print("\nGenerated Answer:")
             print(answer)
@@ -43,7 +50,7 @@ async def run_rag_pipeline():
 
         except Exception as e:
             logger.exception(f"Error running RAG pipeline for query '{query}': {e}")
-
+            print(f"An error occurred: {e}")
 
 if __name__ == "__main__":
     asyncio.run(run_rag_pipeline())
