@@ -37,6 +37,8 @@ async def generate_embeddings(config_path: Path, documents: List[Document]) -> L
         if doc.metadata is None:
             doc.metadata = {}
         doc.metadata["embedding"] = embedding
+        doc.metadata["text"] = doc.text
+
 
     logger.info("Embeddings generated and attached to documents.")
     return documents
