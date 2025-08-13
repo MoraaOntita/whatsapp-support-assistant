@@ -46,20 +46,17 @@ def process_drive_documents(config_path: Path):
         documents = []
         max_workers = trans_cfg.get("max_workers", 4)
 
-        # Use ThreadPoolExecutor for parallel processing
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = {executor.submit(process_file_wrapper, file): file for file in files}
-            for future in as_completed(futures):
-                file = futures[future]
-                try:
-                    text = future.result()
-                    if text:
-                        documents.append({
-                            "file_name": file["name"],
-                            "content": text
-                        })
-                except Exception as e:
-                    logger.error(f"Failed processing {file['name']}: {e}")
+        documents = []
+        for file in files:
+            try:
+                text = process_file(service, file, transcriber)
+                if text:
+                    documents.append({
+                        "file_name": file["name"],
+                        "content": text
+                    })
+            except Exception as e:
+                logger.error(f"Failed processing {file['name']}: {e}")
 
         return documents
 

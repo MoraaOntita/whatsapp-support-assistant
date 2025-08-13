@@ -1,38 +1,26 @@
 blog_scraper:
-  urls:
-    - "https://lagosmums.com/what-every-parent-needs-to-know-about-teen-drug-abuse-early-signs-digital-triggers-and-brain-altering-effects/"
-    - "https://lagosmums.com/the-role-of-culture-and-parenting-in-narcissism/"
-    - "https://lagosmums.com/health-guru-on-social-media/"
-    - "https://lagosmums.com/sexual-harassment-breaking-the-myth-of-immunity/"
-    - "https://lagosmums.com/the-importance-of-emotional-intelligence-versus-iq/"
-    - "https://lagosmums.com/protecting-families-online-new-rules-on-illegal-content/"
-    - "https://lagosmums.com/terrific-twos-to-tech-savvy-teens/"
-    - "https://lagosmums.com/are-you-ready-to-be-hired-in-an-ai-driven-world/"
-    - "https://lagosmums.com/communication-starting-from-home/"
-    - "https://lagosmums.com/empowering-teens-the-apas-guide-to-healthy-video-viewing/"
-    - "https://lagosmums.com/understanding-ai-and-the-effects-on-your-child/"
-    - "https://lagosmums.com/parents-most-common-questions/"
-    - "https://lagosmums.com/what-parents-need-to-know-about-sextortion/"
-    - "https://lagosmums.com/how-to-avoid-social-media-brain-drain-over-the-summer/"
-    - "https://lagosmums.com/how-parents-can-choose-the-best-boarding-school-abroad-for-their-children/"
-    - "https://lagosmums.com/childs-mental-health/"
-    - "https://lagosmums.com/technology-and-social-media-empower-people-with-learning-disabilities/"
-    - "https://lagosmums.com/social-media-for-good/"
-    - "https://lagosmums.com/what-to-consider-when-picking-extracurricular-activities-for-your-child/"
-    - "https://lagosmums.com/effective-parenting-in-an-e-village/"
-    - "https://lagosmums.com/12-top-parenting-online-posts/"
   delay_seconds: 1
   user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-
-
 
 drive:
   service_account_file: ai_layer/indexing/data_ingestion/drive/lagosmums-digital-products-b707ca8133cd.json
   scopes:
     - https://www.googleapis.com/auth/drive.readonly
-  folder_id: 1RCP1_WBz_OkUxd3GkjzjqPamaoZsOoYY
+  folder_id: "1RCP1_WBz_OkUxd3GkjzjqPamaoZsOoYY"
 
-transcription:
+  folders:
+    blog_articles_folder_id: "10CmZk4BLh760Ch37w_GjYhhrZgtvTFb9"
+
+
+  # Optional: keep these if you want to reference subfolders manually in future
+  # folders:
+  #   youtube_urls_folder_id: "1pX9VX5QluLs0DuokNWO4-D-AVyLG56Od"
+  #   presentations_folder_id: "1r-y7foFkayEJHpNNGWmITEzwAw9c9pJZ"
+  #   text_articles_folder_id: "1CIZ-Rp2nHYjaGEZMkq-WQ2h_-Bs8smtt"
+  #   parenting_nuggets_shortcut_id: "13_viZ-lhIPde0plVkKfQkaWhft42N99c"
+  #   blog_articles_folder_id: "10CmZk4BLh760Ch37w_GjYhhrZgtvTFb9"
+
+  transcription:
     model_size: "tiny"         # whisper model sizes: tiny, base, small, medium, large
     use_faster_whisper: true  # if true, use faster-whisper instead of whisper
     max_workers: 4            # concurrency for parallel processing
