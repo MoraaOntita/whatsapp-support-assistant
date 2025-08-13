@@ -52,8 +52,9 @@ def process_drive_documents(config_path: Path):
                 text = process_file(service, file, transcriber)
                 if text:
                     documents.append({
-                        "file_name": file["name"],
-                        "content": text
+                        "title": file["name"],
+                        "content": text,
+                        "source": f"google_drive:{file['id']}"
                     })
             except Exception as e:
                 logger.error(f"Failed processing {file['name']}: {e}")
