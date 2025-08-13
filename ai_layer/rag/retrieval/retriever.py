@@ -9,7 +9,11 @@ from functools import lru_cache
 load_dotenv()
 
 from langchain_openai import OpenAIEmbeddings
-from langchain_pinecone import Pinecone  # Official LangChain Pinecone wrapper
+from langchain_pinecone import PineconeVectorStore
+from pinecone import Pinecone  # v3 client
+from pinecone import ServerlessSpec
+from typing import Tuple
+
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -78,15 +82,24 @@ class LagosMumsRetriever:
         return OpenAIEmbeddings(model=model_name)
 
     def _get_vector_store(self, embeddings: OpenAIEmbeddings):
-        # Cache key by embedding model and index name
-        cache_key = f"{self.index_name}_{embeddings.model}"
-        if cache_key not in self._vector_store_cache:
-            logger.info(f"Creating new Pinecone vector store for key: {cache_key}")
-            self._vector_store_cache[cache_key] = Pinecone.from_existing_index(
-                embedding=embeddings,
-                index_name=self.index_name,
+        pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
+
+        try:
+            visible = [i["name"] for i in pc.list_indexes()]
+            logger.info(f"Pinecone visible indexes: {visible}")
+        except Exception as e:
+            logger.warning(f"Could not list Pinecone indexes: {e}")
+            visible = []
+
+        if self.index_name not in visible:
+            raise ValueError(
+                f"Index '{self.index_name}' not found in current Pinecone environment."
             )
-        return self._vector_store_cache[cache_key]
+
+        logger.info(f"Connecting fresh Pinecone vector store for index: {self.index_name}")
+        pinecone_index = pc.Index(self.index_name)
+        return PineconeVectorStore(pinecone_index, embeddings)
+
 
     @lru_cache(maxsize=128)
     def _cached_embed_text(self, text: str, model_name: str) -> List[float]:

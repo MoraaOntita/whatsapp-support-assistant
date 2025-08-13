@@ -6,6 +6,9 @@ from hashlib import sha256
 
 from openai import OpenAI
 from ai_layer.rag.generation.prompts import build_messages
+from dotenv import load_dotenv
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 

@@ -5,6 +5,10 @@ from ai_layer.rag.config_loader import load_config
 from ai_layer.rag.retrieval.retriever import LagosMumsRetriever
 from ai_layer.rag.generation.generator import RAGGenerator
 
+from dotenv import load_dotenv
+load_dotenv()
+
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
