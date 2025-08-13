@@ -6,8 +6,7 @@ from ai_layer.rag.config_loader import load_config
 from ai_layer.rag.retrieval.retriever import LagosMumsRetriever
 from ai_layer.rag.generation.generator import RAGGenerator
 
-from .dependencies.supabase_client import store_chat_history
-from .dependencies.auth import get_current_user
+from .dependencies.supabase_client import store_chat_history, get_current_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -23,18 +22,20 @@ async def rag_query(request: QueryRequest, user=Depends(get_current_user)):
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
     try:
+        # Retrieve relevant documents from Pinecone
         matches = await retriever.retrieve(request.query)
         if not matches:
             return QueryResponse(answer="No results found.", matches=[])
 
+        # Generate context-aware answer
         answer = await generator.generate(
             request.query,
             matches,
             use_streaming=request.use_streaming
         )
 
-        # Store chat history in Supabase
-        store_chat_history(user["id"], request.query, answer)
+        # Store chat history in Supabase asynchronously
+        await store_chat_history(user["id"], request.query, answer)
 
         return QueryResponse(answer=answer, matches=matches)
 
