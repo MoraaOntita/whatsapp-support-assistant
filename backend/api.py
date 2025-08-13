@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from .models import QueryRequest, QueryResponse
 import logging
 
@@ -6,17 +6,19 @@ from ai_layer.rag.config_loader import load_config
 from ai_layer.rag.retrieval.retriever import LagosMumsRetriever
 from ai_layer.rag.generation.generator import RAGGenerator
 
+from .dependencies.supabase_client import store_chat_history
+from .dependencies.auth import get_current_user
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# ✅ Load config and connect to Pinecone via your retriever
 config = load_config()
 retriever = LagosMumsRetriever(config=config)
 generator = RAGGenerator(config=config)
 
 
 @router.post("/rag/query", response_model=QueryResponse)
-async def rag_query(request: QueryRequest):
+async def rag_query(request: QueryRequest, user=Depends(get_current_user)):
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
@@ -30,6 +32,9 @@ async def rag_query(request: QueryRequest):
             matches,
             use_streaming=request.use_streaming
         )
+
+        # Store chat history in Supabase
+        store_chat_history(user["id"], request.query, answer)
 
         return QueryResponse(answer=answer, matches=matches)
 

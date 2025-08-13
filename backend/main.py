@@ -1,4 +1,3 @@
-# FastAPI entry point
 from fastapi import FastAPI
 from dotenv import load_dotenv
 import logging
@@ -17,9 +16,17 @@ app = FastAPI(
     version="1.0.0"
 )
 
+@app.on_event("startup")
+def startup_event():
+    logging.info("🚀 Starting LagosMum AI Backend...")
+
 # Include routes
 app.include_router(rag_router)
 
 @app.get("/")
 async def root():
     return {"message": "Welcome to the LagosMum AI Backend"}
+
+@app.get("/health")
+async def health_check():
+    return {"status": "ok"}
