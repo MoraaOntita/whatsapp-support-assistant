@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY")
-SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_KEY")  # For server-side operations like inserting chat history
+SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")  # For server-side operations like inserting chat history
 
 # -------------------------
 # Auth dependency
