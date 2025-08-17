@@ -41,14 +41,16 @@ async def get_current_user(request: Request):
 # -------------------------
 # Chat history helper
 # -------------------------
-async def store_chat_history(user_id: str, query: str, answer: str):
+async def store_chat_history(user_id: str | None, query: str, answer: str, source: str, phone_number: str | None = None):
     """
     Store a query & answer pair in the Supabase chat_history table.
     """
     payload = {
         "user_id": user_id,
+        "phone_number": phone_number,
         "query": query,
         "answer": answer,
+        "source": source,
         "created_at": datetime.utcnow().isoformat()
     }
 
@@ -59,7 +61,7 @@ async def store_chat_history(user_id: str, query: str, answer: str):
                 "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
                 "apikey": SUPABASE_SERVICE_KEY,
                 "Content-Type": "application/json",
-                "Prefer": "return=representation",  # optional, returns the inserted row
+                "Prefer": "return=representation",
             },
             json=payload,
         )
