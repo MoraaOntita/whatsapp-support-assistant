@@ -1,16 +1,18 @@
 import os
 import re
 import hashlib
+import json
 import logging
 from typing import Any, Optional
 import redis.asyncio as redis
 
 logger = logging.getLogger(__name__)
 
-# Redis client (singleton)
-redis_client: Optional[redis.Redis] = None
+# Redis URL
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 
-REDIS_URL = os.getenv("REDIS_URL")
+# Singleton Redis client
+redis_client: Optional[redis.Redis] = None
 
 
 async def get_redis() -> redis.Redis:
@@ -19,12 +21,18 @@ async def get_redis() -> redis.Redis:
     """
     global redis_client
     if redis_client is None:
-        redis_client = redis.from_url(
-            REDIS_URL,
-            encoding="utf-8",
-            decode_responses=True,
-        )
-        logger.info(f"Connected to Redis at {REDIS_URL}")
+        try:
+            redis_client = redis.from_url(
+                REDIS_URL,
+                encoding="utf-8",
+                decode_responses=True,
+            )
+            # Test connection
+            await redis_client.ping()
+            logger.info(f"Connected to Redis at {REDIS_URL}")
+        except Exception as e:
+            logger.error(f"Redis connection failed: {e}")
+            raise
     return redis_client
 
 
@@ -35,8 +43,7 @@ def normalize_cache_key(query: str, source: str, identifier: str) -> str:
     """
     normalized = query.strip().lower()
     normalized = re.sub(r"\s+", " ", normalized)       # collapse spaces
-    normalized = re.sub(r"[^\w\s]", "", normalized)   # strip punctuation
-
+    normalized = re.sub(r"[^\w\s]", "", normalized)   # remove punctuation
     hashed_query = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
     return f"{source}:{identifier}:{hashed_query}"
 
@@ -48,12 +55,9 @@ async def get_cache(key: str) -> Optional[dict]:
     try:
         r = await get_redis()
         value = await r.get(key)
-        if value:
-            import json
-            return json.loads(value)
-        return None
+        return json.loads(value) if value else None
     except Exception as e:
-        logger.error(f"Cache get failed for key {key}: {e}")
+        logger.error(f"Cache GET failed for key {key}: {e}")
         return None
 
 
@@ -63,7 +67,6 @@ async def set_cache(key: str, value: dict, ttl: int = 600) -> None:
     """
     try:
         r = await get_redis()
-        import json
         await r.set(key, json.dumps(value), ex=ttl)
     except Exception as e:
-        logger.error(f"Cache set failed for key {key}: {e}")
+        logger.error(f"Cache SET failed for key {key}: {e}")

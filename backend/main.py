@@ -1,51 +1,91 @@
-# backend/main.py
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
+import os
 import logging
+from contextlib import asynccontextmanager
 
 from .api import router as rag_router
-from .dependencies.cache import get_redis, redis_client
+from .dependencies.cache import get_redis
 
+# Load environment variables
 load_dotenv()
 
+# -----------------------------
+# Logging
+# -----------------------------
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s - %(message)s"
 )
+logger = logging.getLogger("backend")
 
+# -----------------------------
+# Validate critical environment variables
+# -----------------------------
+required_env_vars = [
+    "OPENAI_API_KEY",
+    "SUPABASE_URL",
+    "SUPABASE_SERVICE_KEY",
+    "SUPABASE_ANON_KEY",
+]
+
+missing = [var for var in required_env_vars if not os.getenv(var)]
+if missing:
+    raise RuntimeError(f"Missing required environment variables: {', '.join(missing)}")
+
+# -----------------------------
+# Lifespan context for startup/shutdown
+# -----------------------------
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("Starting LagosMum AI Backend...")
+
+    # Initialize Redis client
+    redis_client = None
+    try:
+        redis_client = await get_redis()
+        await redis_client.ping()
+        logger.info("Redis connected successfully")
+    except Exception as e:
+        logger.error(f"Redis connection failed: {e}")
+        raise
+
+    yield  # Application runs here
+
+    # Shutdown
+    if redis_client:
+        await redis_client.close()
+        logger.info("Redis client closed")
+
+# -----------------------------
+# FastAPI App
+# -----------------------------
 app = FastAPI(
     title="LagosMum AI Backend",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
 
+# -----------------------------
+# Middleware
+# -----------------------------
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # adjust for frontend domains in production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-@app.on_event("startup")
-async def startup_event():
-    logging.info("Starting LagosMum AI Backend...")
-    # Warm up Redis connection
-    try:
-        r = await get_redis()
-        await r.ping()
-        logging.info("Redis connection established")
-    except Exception as e:
-        logging.error(f"Failed to connect to Redis: {e}")
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    logging.info("Shutting down LagosMum AI Backend...")
-    global redis_client
-    if redis_client:
-        try:
-            await redis_client.close()
-            logging.info("Redis connection closed")
-        except Exception as e:
-            logging.error(f"Error closing Redis: {e}")
-
-
+# -----------------------------
 # Include routes
+# -----------------------------
 app.include_router(rag_router)
 
+# -----------------------------
+# Root / health endpoints
+# -----------------------------
 @app.get("/")
 async def root():
     return {"message": "Welcome to the LagosMum AI Backend"}

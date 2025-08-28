@@ -8,9 +8,9 @@ class QueryRequest(BaseModel):
     source: Literal["web", "whatsapp"]
     phone_number: Optional[str] = Field(
         None,
-        regex=r"^\+?[1-9]\d{1,14}$",  # E.164 format
+        pattern=r"^\+?[1-9]\d{1,14}$", # E.164 format
         description="Phone number in E.164 format (e.g., +1234567890)",
-    )
+    ) 
 
 
 class Match(BaseModel):
