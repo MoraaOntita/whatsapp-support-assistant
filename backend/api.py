@@ -5,8 +5,10 @@ from .models import QueryRequest, QueryResponse
 from ai_layer.rag.config_loader import load_config
 from ai_layer.rag.retrieval.retriever import LagosMumsRetriever
 from ai_layer.rag.generation.generator import RAGGenerator
-from .dependencies.supabase_client import store_chat_history, get_current_user
-from .dependencies.cache import get_cache, set_cache
+from .dependencies.auth import get_current_user, get_current_user_optional
+from .dependencies.supabase_client import store_chat_history
+from .dependencies.cache import get_cache, set_cache, normalize_cache_key
+
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -80,6 +82,3 @@ async def rag_query(request: QueryRequest, user=Depends(get_current_user)):
         logger.exception(f"Error processing query '{request.query}': {e}")
         raise HTTPException(status_code=500, detail="Internal server error")
 
-@router.get("/health")
-async def health_check():
-    return {"status": "ok"}
