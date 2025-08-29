@@ -5,7 +5,7 @@ import os
 import logging
 from contextlib import asynccontextmanager
 
-from .api import router as rag_router
+from .routes import router as api_router
 from .dependencies.cache import get_redis
 
 # Load environment variables
@@ -79,9 +79,9 @@ app.add_middleware(
 )
 
 # -----------------------------
-# Include routes
+# Include all API routes
 # -----------------------------
-app.include_router(rag_router)
+app.include_router(api_router)
 
 # -----------------------------
 # Root / health endpoints

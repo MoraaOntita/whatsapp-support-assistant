@@ -3,8 +3,15 @@ import re
 import hashlib
 import json
 import logging
-from typing import Any, Optional
+from typing import Any, Optional, Union, List
 import redis.asyncio as redis
+
+# only needed if you want to cache LangChain Documents
+try:
+    from langchain.schema import Document
+    LANGCHAIN_AVAILABLE = True
+except ImportError:
+    LANGCHAIN_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
 
@@ -48,25 +55,68 @@ def normalize_cache_key(query: str, source: str, identifier: str) -> str:
     return f"{source}:{identifier}:{hashed_query}"
 
 
-async def get_cache(key: str) -> Optional[dict]:
+async def get_cache(key: str) -> Optional[Union[dict, List["Document"]]]:
     """
     Get cached value for a given key.
+    Returns dict or list of Documents if stored.
     """
     try:
         r = await get_redis()
         value = await r.get(key)
-        return json.loads(value) if value else None
+        if not value:
+            return None
+
+        data = json.loads(value)
+
+        # Convert back to Document objects if applicable
+        if LANGCHAIN_AVAILABLE and isinstance(data, list):
+            documents = []
+            for item in data:
+                if isinstance(item, dict) and "page_content" in item:
+                    page_content = item.get("page_content", "") or ""
+                    metadata = item.get("metadata", {}) if isinstance(item.get("metadata", {}), dict) else {}
+                    documents.append(Document(page_content=page_content, metadata=metadata))
+                else:
+                    documents.append(item)
+            return documents
+
+        return data
+
     except Exception as e:
         logger.error(f"Cache GET failed for key {key}: {e}")
         return None
 
 
-async def set_cache(key: str, value: dict, ttl: int = 600) -> None:
+
+async def set_cache(key: str, value: Union[dict, List["Document"]], ttl: int = 600) -> None:
     """
     Set cache value for a given key with TTL.
+    Accepts dicts or list of Documents.
     """
     try:
         r = await get_redis()
-        await r.set(key, json.dumps(value), ex=ttl)
+
+        if LANGCHAIN_AVAILABLE and isinstance(value, list):
+            value_to_store = []
+            for item in value:
+                if isinstance(item, Document):
+                    # Only keep JSON-serializable fields
+                    safe_dict = {
+                        "page_content": item.page_content or "",
+                        "metadata": item.metadata if isinstance(item.metadata, dict) else {}
+                    }
+                    value_to_store.append(safe_dict)
+                elif isinstance(item, dict):
+                    value_to_store.append(item)
+                else:
+                    logger.warning(f"Skipping non-serializable item in cache: {item}")
+        else:
+            value_to_store = value
+
+        # Serialize safely
+        json_value = json.dumps(value_to_store)
+        await r.set(key, json_value, ex=ttl)
+        logger.debug(f"Cache SET success for key {key}")
+
     except Exception as e:
         logger.error(f"Cache SET failed for key {key}: {e}")

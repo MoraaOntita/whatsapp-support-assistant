@@ -1,25 +1,30 @@
 import os
 import logging
 from datetime import datetime
-from fastapi import Request, HTTPException
 from typing import Optional
 import httpx
 
 logger = logging.getLogger(__name__)
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY")
-SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")  # For server-side operations like inserting chat history
+SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
 
-# -------------------------
-# Chat history helper
-# -------------------------
-async def store_chat_history(user_id: str | None, query: str, answer: str, source: str, phone_number: str | None = None):
+async def store_chat_history(
+    user_id: Optional[str],
+    query: str,
+    answer: str,
+    source: str,
+    phone_number: Optional[str] = None
+):
     """
     Store a query & answer pair in the Supabase chat_history table.
     """
+    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
+        logger.error("Supabase URL or service key not set")
+        return
+
     payload = {
-        "user_id": user_id,
+        "user_id": user_id or f"wa:{phone_number}",
         "phone_number": phone_number,
         "query": query,
         "answer": answer,
@@ -28,16 +33,21 @@ async def store_chat_history(user_id: str | None, query: str, answer: str, sourc
     }
 
     async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.post(
-            f"{SUPABASE_URL}/rest/v1/chat_history",
-            headers={
-                "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
-                "apikey": SUPABASE_SERVICE_KEY,
-                "Content-Type": "application/json",
-                "Prefer": "return=representation",
-            },
-            json=payload,
-        )
+        try:
+            res = await client.post(
+                f"{SUPABASE_URL}/rest/v1/chat_history",
+                headers={
+                    "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
+                    "Content-Type": "application/json",
+                    "Prefer": "return=representation",
+                },
+                json=payload,
+            )
 
-    if res.status_code not in (200, 201):
-        logger.error(f"Failed to store chat history: {res.text}")
+            if res.status_code not in (200, 201):
+                logger.error(f"Failed to store chat history ({res.status_code}): {res.text}")
+            else:
+                logger.debug(f"Chat stored successfully: {payload}")
+
+        except httpx.HTTPError as e:
+            logger.exception(f"HTTP error while storing chat history: {e}")

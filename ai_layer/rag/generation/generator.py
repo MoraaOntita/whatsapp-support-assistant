@@ -94,15 +94,15 @@ class RAGGenerator:
             return content
 
         else:
-            response = await self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                temperature=self.temperature,
-                max_tokens=self.max_tokens,
-                timeout=self.timeout,
-            )
-            return response.choices[0].message.content.strip()
-
+            response = await asyncio.to_thread(self.client.chat.completions.create,
+                                            model=self.model,
+                                            messages=messages,
+                                            temperature=self.temperature,
+                                            max_tokens=self.max_tokens,
+                                            timeout=self.timeout)
+            # Correct extraction for new SDK
+            content = response.choices[0].message.content if response.choices and response.choices[0].message.content else ""
+            return content
 
 
     async def generate(self, query: str, matches: List[Any], use_streaming: bool = False) -> str:
@@ -110,7 +110,11 @@ class RAGGenerator:
             logger.warning("Empty/invalid query passed to generate()")
             return "Query cannot be empty."
 
-        retrieved_texts = [self._extract_text_from_match(m) for m in (matches or []) if self._extract_text_from_match(m)]
+        retrieved_texts = [
+            self._extract_text_from_match(m)
+            for m in (matches or [])
+            if self._extract_text_from_match(m)
+        ]
         if not retrieved_texts:
             logger.info("No retrieved context provided to generator.")
             return "No relevant context found."
@@ -128,16 +132,28 @@ class RAGGenerator:
         while attempt < self.max_retries:
             attempt += 1
             try:
-                logger.info(f"Calling OpenAI (model={self.model}) attempt {attempt}/{self.max_retries} (streaming={use_streaming})")
+                logger.info(
+                    f"Calling OpenAI (model={self.model}) attempt {attempt}/{self.max_retries} "
+                    f"(streaming={use_streaming})"
+                )
                 content = await self._generate_completion(messages, streaming=use_streaming)
-                logger.info(f"Generation successful (attempt={attempt}) length={len(content)} chars")
+
+                # Safely handle None or empty string
+                if not content:
+                    raise ValueError("Generated content is empty or None")
+
+                logger.info(
+                    f"Generation successful (attempt={attempt}) length={len(content)} chars"
+                )
 
                 self._answer_cache[cache_key] = content
                 return content
 
             except Exception as exc:
                 last_exception = exc
-                logger.exception(f"Generation attempt {attempt}/{self.max_retries} failed: {exc}")
+                logger.exception(
+                    f"Generation attempt {attempt}/{self.max_retries} failed: {exc}"
+                )
                 if attempt < self.max_retries:
                     backoff = self.backoff_base * (2 ** (attempt - 1))
                     logger.debug(f"Sleeping for {backoff:.2f} seconds before retry")
@@ -145,6 +161,12 @@ class RAGGenerator:
                 else:
                     logger.error("Max retries reached for generation.")
 
-        error_msg = f"Failed to generate answer after {self.max_retries} attempts: {last_exception}"
-        logger.error(error_msg)
-        return error_msg
+        # Fallback message for the user
+        user_friendly_msg = (
+            "Sorry, we are experiencing technical issues and cannot process your request right now. "
+            "Please contact LagosMums customer support at +1 555 189 0655 for assistance."
+        )
+        logger.error(
+            f"Failed to generate answer after {self.max_retries} attempts: {last_exception}"
+        )
+        return user_friendly_msg
