@@ -4,6 +4,8 @@ import logging
 from ai_layer.rag.config_loader import load_config
 from ai_layer.rag.retrieval.retriever import LagosMumsRetriever
 from ai_layer.rag.generation.generator import RAGGenerator
+from backend.utils.personalization import build_personalized_context
+from backend.dependencies.supabase_client import get_user_by_phone 
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -29,6 +31,18 @@ async def run_rag_pipeline():
 
     print("Welcome to LagosMum AI RAG! Type 'exit' to quit.")
 
+    # For now, simulate phone number input (later this will come from WhatsApp user)
+    phone_number = input("Enter your phone number for personalization: ").strip()
+
+    # Fetch user from Supabase
+    user = await get_user_by_phone(phone_number)
+    if not user:
+        logger.warning(f"No user found for phone {phone_number}, continuing without personalization.")
+        system_context = None
+    else:
+        # Build personalized context string
+        system_context = build_personalized_context(user)
+
     while True:
         query = input("\nEnter your query: ").strip()
         if query.lower() == "exit":
@@ -46,7 +60,10 @@ async def run_rag_pipeline():
                 continue
 
             # Enable streaming by setting use_streaming=True
-            answer = await generator.generate(query, matches, use_streaming=True)
+            #answer = await generator.generate(query, matches, use_streaming=True)
+
+            # Pass system_context into generator
+            answer = await generator.generate(query, matches, use_streaming=True, system_context=system_context)
 
             print("\nGenerated Answer:")
             print(answer)

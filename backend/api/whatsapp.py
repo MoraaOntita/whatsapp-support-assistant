@@ -10,6 +10,8 @@ load_dotenv()
 from ..dependencies.cache import get_cache, set_cache, normalize_cache_key
 from ..api.rag import retriever, generator
 from ..dependencies.supabase_client import store_chat_history
+from ..api.onboarding import handle_onboarding 
+from ..utils.personalization import build_personalized_context, format_greeting
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -19,6 +21,55 @@ WHATSAPP_VERIFY_TOKEN = os.getenv("VERIFY_TOKEN")
 WHATSAPP_PHONE_ID = os.getenv("PHONE_NUMBER_ID")
 ACCESS_TOKEN = os.getenv("ACCESS_TOKEN")
 GRAPH_API_URL = f"https://graph.facebook.com/v13.0/{WHATSAPP_PHONE_ID}/messages"
+
+#Supabase config (used to check if a user is registered)
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
+
+
+async def get_user_profile(phone_number: str) -> dict:
+    """
+    Fetch full user profile from Supabase by phone number.
+    """
+    try:
+        params = {
+            "select": "*",
+            "phone_number": f"eq.{phone_number}",
+            "limit": "1",
+        }
+        headers = {
+            "apikey": SUPABASE_SERVICE_KEY,
+            "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
+        }
+        async with httpx.AsyncClient(timeout=10) as client:
+            res = await client.get(f"{SUPABASE_URL}/rest/v1/users", params=params, headers=headers)
+
+        if res.status_code != 200:
+            logger.error(f"Supabase profile query failed ({res.status_code}): {res.text}")
+            return {}
+
+        rows = res.json()
+        return rows[0] if rows else {}
+
+    except Exception as e:
+        logger.exception(f"Error fetching user profile: {e}")
+        return {}
+
+async def send_whatsapp_text(to_phone: str, body: str) -> None:
+    """
+    Small helper to send a text message back to WhatsApp.
+    """
+    async with httpx.AsyncClient(timeout=15) as client:
+        await client.post(
+            GRAPH_API_URL,
+            headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
+            json={
+                "messaging_product": "whatsapp",
+                "to": to_phone,
+                "text": {"body": body},
+            },
+        )
+
 
 
 @router.get("/webhook")
@@ -69,25 +120,40 @@ async def receive_message(request: Request):
                         logger.info(f"Duplicate message detected for {phone_number}, skipping generation.")
                         continue  # skip duplicate
 
-                    # Build cache key for RAG generation
-                    cache_key = normalize_cache_key(text, "whatsapp", phone_number)
-                    cached = await get_cache(cache_key)
-                    if cached:
-                        answer = cached["answer"]
-                        matches = cached["matches"]
-                        logger.info(f"Cache hit for WhatsApp message from {phone_number}")
+                    # Onboarding gate
+                    user_profile = await get_user_profile(phone_number)
+
+                    if not user_profile or not user_profile.get("registered"):
+                        reply = await handle_onboarding(phone_number, text)
+                        await send_whatsapp_text(phone_number, reply)
+                        await set_cache(last_msg_key, message_id, ttl=300)
+                        continue
+
+                    # Greeting vs RAG
+                    if text.lower() in ["hi", "hello", "hey"]:
+                        answer = await format_greeting(user_profile)
                     else:
-                        matches = await retriever.retrieve(text)
-                        answer = await generator.generate(text, matches)
+                        # First check cache
+                        cache_key = normalize_cache_key(text, "whatsapp", phone_number)
+                        cached = await get_cache(cache_key)
 
-                        # If generator fails, provide a fallback message
-                        if not answer:
-                            answer = (
-                                "Sorry, LagosMums is experiencing an issue. "
-                                "Please contact customer support at +1 555 189 0655."
-                            )
+                        if cached:
+                            answer = cached["answer"]
+                            matches = cached["matches"]
+                            logger.info(f"Cache hit for WhatsApp message from {phone_number}")
+                        else:
+                            # Personalized RAG flow
+                            system_context = await build_personalized_context(user_profile, text)
+                            matches = await retriever.retrieve(system_context)
+                            answer = await generator.generate(system_context, matches)
 
-                        await set_cache(cache_key, {"answer": answer, "matches": matches}, ttl=600)
+                            if not answer:
+                                answer = (
+                                    "Sorry, LagosMums is experiencing an issue. "
+                                    "Please contact customer support at +1 555 189 0655."
+                                )
+
+                            await set_cache(cache_key, {"answer": answer, "matches": matches}, ttl=600)
 
                     # Store chat history
                     await store_chat_history(
@@ -98,20 +164,12 @@ async def receive_message(request: Request):
                         source="whatsapp"
                     )
 
-                    # Send response back to WhatsApp
-                    async with httpx.AsyncClient() as client:
-                        await client.post(
-                            GRAPH_API_URL,
-                            headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
-                            json={
-                                "messaging_product": "whatsapp",
-                                "to": phone_number,
-                                "text": {"body": answer}
-                            }
-                        )
+                    # Send reply
+                    await send_whatsapp_text(phone_number, answer)
 
-                    # Mark this message as processed in Redis (short TTL)
+                    # Mark processed
                     await set_cache(last_msg_key, message_id, ttl=300)
+
 
         return {"status": "ok"}
 

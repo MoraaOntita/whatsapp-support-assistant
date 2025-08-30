@@ -3,11 +3,15 @@ import logging
 from datetime import datetime
 from typing import Optional
 import httpx
+from supabase import create_client, Client 
 
 logger = logging.getLogger(__name__)
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
+
+#Create a global client instance
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
 
 async def store_chat_history(
     user_id: Optional[str],

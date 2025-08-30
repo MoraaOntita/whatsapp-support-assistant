@@ -105,7 +105,7 @@ class RAGGenerator:
             return content
 
 
-    async def generate(self, query: str, matches: List[Any], use_streaming: bool = False) -> str:
+    async def generate(self, query: str, matches: List[Any], use_streaming: bool = False, system_context: Optional[str] = None,) -> str:
         if not isinstance(query, str) or not query.strip():
             logger.warning("Empty/invalid query passed to generate()")
             return "Query cannot be empty."
@@ -124,7 +124,7 @@ class RAGGenerator:
             logger.info("Cache hit for generated answer.")
             return self._answer_cache[cache_key]
 
-        messages = build_messages(query, retrieved_texts)
+        messages = build_messages(query, retrieved_texts, system_context=system_context)
 
         attempt = 0
         last_exception: Optional[Exception] = None

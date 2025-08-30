@@ -92,22 +92,21 @@ def format_user_prompt(query: str, retrieved_texts: List[str]) -> str:
     return prompt
 
 
-def build_messages(query: str, retrieved_texts: List[str]) -> List[dict]:
+def build_messages(query: str, retrieved_texts: List[str], system_context: str = None) -> List[dict]:
     """
-    Convenience helper that returns a list of messages formatted for the OpenAI chat API:
-      - a `system` message containing the LagosMums system prompt
-      - a `user` message containing the context + question
+    Build messages for the OpenAI chat API.
+    If `system_context` is provided, prepend it to the system prompt.
+    """
+    base_system_prompt = get_lagosmums_system_prompt()
+    if system_context:
+        system_prompt = f"{base_system_prompt}\n\nHere are details about the user:\n{system_context}"
+    else:
+        system_prompt = base_system_prompt
 
-    This centralizes message construction so generator.py stays simple and consistent.
-    """
-    system_prompt = get_lagosmums_system_prompt()
     user_prompt = format_user_prompt(query, retrieved_texts)
 
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
-
-    logger.debug("Built messages for model: system(len=%d) user(len=%d)",
-                 len(system_prompt), len(user_prompt))
     return messages
