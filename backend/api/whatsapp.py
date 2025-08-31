@@ -1,4 +1,5 @@
 import os
+import re
 import logging
 import httpx
 from fastapi import APIRouter, Request, HTTPException
@@ -155,17 +156,44 @@ async def receive_message(request: Request):
 
                             await set_cache(cache_key, {"answer": answer, "matches": matches}, ttl=600)
 
+                    # Convert Markdown to WhatsApp-friendly formatting
+                    def markdown_to_whatsapp(md_text: str) -> str:
+                        
+                        # Convert headings (# or ##) to bold
+                        md_text = re.sub(r"^#{1,6}\s*(.+)$", r"*\1*", md_text, flags=re.MULTILINE)
+
+                        # Convert unordered lists (-, *, +) to bullet points
+                        md_text = re.sub(r"^\s*[-*+]\s+", "• ", md_text, flags=re.MULTILINE)
+
+                        # Convert numbered lists (1., 2., etc.) → keep numbers
+                        md_text = re.sub(r"^\s*(\d+)\.\s+", r"\1. ", md_text, flags=re.MULTILINE)
+
+                        # Convert bold/italic syntax: **bold** → *bold*, _italic_ → _italic_
+                        md_text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", md_text)
+                        md_text = re.sub(r"__(.+?)__", r"_\1_", md_text)
+
+                        # Remove inline code backticks
+                        md_text = md_text.replace("`", "")
+
+                        # Collapse multiple blank lines
+                        md_text = re.sub(r"\n{3,}", "\n\n", md_text)
+
+                        # Strip leading/trailing whitespace
+                        return md_text.strip()
+
+                    whatsapp_answer = markdown_to_whatsapp(answer)
+
                     # Store chat history
                     await store_chat_history(
                         user_id=None,
                         phone_number=phone_number,
                         query=text,
-                        answer=answer,
+                        answer=whatsapp_answer,
                         source="whatsapp"
                     )
 
                     # Send reply
-                    await send_whatsapp_text(phone_number, answer)
+                    await send_whatsapp_text(phone_number, whatsapp_answer)
 
                     # Mark processed
                     await set_cache(last_msg_key, message_id, ttl=300)

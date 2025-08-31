@@ -16,6 +16,15 @@ PROMPT_PERSONA = {
     ],
 }
 
+LONG_RESPONSE_KEYWORDS = [
+    "explain in detail",
+    "step-by-step",
+    "deep dive",
+    "comprehensive",
+    "full explanation"
+]
+
+
 # Template used to format the user-visible prompt (context + question)
 BASE_PROMPT_TEMPLATE = textwrap.dedent(
     """\
@@ -62,6 +71,13 @@ def get_lagosmums_system_prompt() -> str:
         - Ask for clarification if the user's question is ambiguous or missing important details.
         - Offer follow-up help at the end of your response (e.g., "Would you like more examples or a step-by-step plan?").
         - If you don't know something, be honest and point to where the user can look or who they can ask.
+        - Avoid unnecessary repetition, greetings, or filler sentences at the end.
+        - Vary response length naturally based on the user's query:
+            • Prefer concise responses (1–3 sentences) for simple questions.
+            • Use medium-length responses (4–6 sentences) for multi-step or multi-part questions.
+            • Only provide long, detailed explanations when the user explicitly asks for in-depth guidance or advice.
+        - If the user sends greetings (e.g., "hello", "hi", "good morning", "morning", "hey"), respond briefly and warmly in 1 sentence. Do not provide paragraphs unless they ask for more details.
+        - Always prefer short, concise answers (1–3 sentences) unless the user explicitly requests in-depth guidance using keywords like: explain in detail, step-by-step, deep dive, comprehensive, full explanation.
 
         Ultimate goal:
         Empower parents and guardians with knowledge, emotional support, and practical tips to navigate parenting in a modern, digital, and culturally rich environment.
@@ -96,12 +112,26 @@ def build_messages(query: str, retrieved_texts: List[str], system_context: str =
     """
     Build messages for the OpenAI chat API.
     If `system_context` is provided, prepend it to the system prompt.
+    Adjust response length based on keywords in the user query.
     """
     base_system_prompt = get_lagosmums_system_prompt()
-    if system_context:
-        system_prompt = f"{base_system_prompt}\n\nHere are details about the user:\n{system_context}"
+
+    # Check if query contains any long-response keywords
+    query_lower = query.lower()
+    long_response_triggered = any(kw in query_lower for kw in LONG_RESPONSE_KEYWORDS)
+
+    if long_response_triggered:
+        length_instruction = "\nNote: The user requested detailed, step-by-step guidance. Provide a long, in-depth response."
     else:
-        system_prompt = base_system_prompt
+        length_instruction = ""
+
+    if system_context:
+        system_prompt = (
+            f"{base_system_prompt}\n\nHere are details about the user:\n{system_context}"
+            f"{length_instruction}"
+        )
+    else:
+        system_prompt = f"{base_system_prompt}{length_instruction}"
 
     user_prompt = format_user_prompt(query, retrieved_texts)
 
@@ -110,3 +140,4 @@ def build_messages(query: str, retrieved_texts: List[str], system_context: str =
         {"role": "user", "content": user_prompt},
     ]
     return messages
+

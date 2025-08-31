@@ -41,6 +41,7 @@ async def store_chat_history(
             res = await client.post(
                 f"{SUPABASE_URL}/rest/v1/chat_history",
                 headers={
+                    "apikey": SUPABASE_SERVICE_KEY,
                     "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
                     "Content-Type": "application/json",
                     "Prefer": "return=representation",

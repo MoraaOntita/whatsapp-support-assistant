@@ -87,36 +87,48 @@ async def get_cache(key: str) -> Optional[Union[dict, List["Document"]]]:
         return None
 
 
-
-async def set_cache(key: str, value: Union[dict, List["Document"]], ttl: int = 600) -> None:
+async def set_cache(key: str, value: Any, ttl: int = 600) -> None:
     """
-    Set cache value for a given key with TTL.
-    Accepts dicts or list of Documents.
+    Safely set cache in Redis with JSON serialization.
+    Handles:
+      - dicts
+      - strings
+      - ints, floats, bool, None
+      - single Document or list of Documents
+      - mixed lists
+    Converts any non-serializable object to string.
     """
     try:
         r = await get_redis()
 
-        if LANGCHAIN_AVAILABLE and isinstance(value, list):
-            value_to_store = []
-            for item in value:
-                if isinstance(item, Document):
-                    # Only keep JSON-serializable fields
-                    safe_dict = {
-                        "page_content": item.page_content or "",
-                        "metadata": item.metadata if isinstance(item.metadata, dict) else {}
-                    }
-                    value_to_store.append(safe_dict)
+        def serialize_item(item: Any) -> Any:
+            # Document-like objects
+            if hasattr(item, "page_content") and hasattr(item, "metadata"):
+                return {
+                    "page_content": getattr(item, "page_content", "") or "",
+                    "metadata": getattr(item, "metadata", {}) or {}
+                }
+            # Basic JSON types
+            elif isinstance(item, (dict, list, str, int, float, bool, type(None))):
+                # recursively serialize lists/dicts
+                if isinstance(item, list):
+                    return [serialize_item(i) for i in item]
                 elif isinstance(item, dict):
-                    value_to_store.append(item)
-                else:
-                    logger.warning(f"Skipping non-serializable item in cache: {item}")
-        else:
-            value_to_store = value
+                    return {k: serialize_item(v) for k, v in item.items()}
+                return item
+            # fallback
+            else:
+                logger.warning(f"Converting non-serializable item to string: {item}")
+                return str(item)
 
-        # Serialize safely
+        value_to_store = serialize_item(value)
+
         json_value = json.dumps(value_to_store)
         await r.set(key, json_value, ex=ttl)
         logger.debug(f"Cache SET success for key {key}")
 
     except Exception as e:
         logger.error(f"Cache SET failed for key {key}: {e}")
+
+
+
