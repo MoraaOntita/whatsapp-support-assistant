@@ -12,10 +12,10 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     3: {"field": "surname", "question": "Thanks. What is your *Surname*?"},
     4: {
         "field": "phone_number",
-        "question": "Please confirm your *WhatsApp number* (or type 'skip'):",
+        "question": "Can you confirm your *WhatsApp number*? You can type 'skip' if it's the same number you're using.",
     },
     5: {"field": "gender", "question": "What is your *Gender* (Male/Female/Other)?"},
-    6: {"field": "country", "question": "Which *Country* do you live in?"},
+    6: {"field": "country", "question": "Which *Country* are you joining us from?"},
     7: {"field": "num_children", "question": "How many *Children* do you have?"},
     8: {
         "field": "digital_concerns",
@@ -39,7 +39,7 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     },
     10: {
         "field": "other_challenges",
-        "question": "Finally, please share any *Other Parenting Challenges or Questions* you may have:",
+        "question": "Finally, is there anything else about parenting challenges or questions you'd like to share with me?",
     },
 }
 
