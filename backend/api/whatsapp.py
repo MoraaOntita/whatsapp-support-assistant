@@ -1,12 +1,19 @@
 import os
 import re
-import logging
 import httpx
+import logging
+import tempfile
+import subprocess
+from io import BytesIO
+from openai import OpenAI
 from fastapi import APIRouter, Request, HTTPException, BackgroundTasks
 from dotenv import load_dotenv
 
 # Load .env variables
 load_dotenv() 
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
 from ..dependencies.cache import get_cache, set_cache, normalize_cache_key
 from ..api.rag import retriever, generator
@@ -16,6 +23,7 @@ from ..utils.personalization import build_personalized_context, format_greeting
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+executor = ThreadPoolExecutor()
 
 # WhatsApp config from environment
 WHATSAPP_VERIFY_TOKEN = os.getenv("VERIFY_TOKEN")
@@ -97,7 +105,7 @@ async def receive_message(request: Request, background_tasks: BackgroundTasks):
     """
     try:
         payload = await request.json()
-        logger.info(f"Incoming WhatsApp payload: {payload}")
+        logger.debug(f"Incoming WhatsApp payload: {payload}")
 
         # Kick off background task, don't block webhook response
         background_tasks.add_task(process_incoming_message, payload)
@@ -123,16 +131,33 @@ async def process_incoming_message(payload: dict):
                     value = change.get("value", {})
                     # Only handle new incoming messages
                     if "messages" not in value:
-                        logger.info("Ignoring non-message event (likely status update)")
-                        continue  
+                        logger.debug("Non-message event received (status update), ignoring.")
+                        continue
+
 
                     messages = value.get("messages", [])
                     for msg in messages:
                         phone_number = msg["from"]
-                        text = msg["text"]["body"]
-                        message_id = msg.get("id")  # unique ID from WhatsApp
+                        message_id = msg.get("id")
+                        msg_type = msg.get("type")
+
+                        if msg_type == "text" and "text" in msg:
+                            text = msg["text"]["body"]
+                        elif msg_type == "audio" and "audio" in msg:
+                            audio_id = msg["audio"]["id"]
+                            text = await transcribe_audio_message(audio_id)
+                            if not text.strip():
+                                await send_whatsapp_text(phone_number, 
+                                    "Sorry, I couldn't understand your audio. Please type your message instead."
+                                )
+                                await set_cache(f"whatsapp:last_message:{phone_number}", message_id, ttl=300)
+                                continue
+                        else:
+                            logger.info(f"Ignoring unsupported message type from {phone_number}: {msg_type}")
+                            continue
 
                         logger.info(f"Received message from {phone_number}: {text} (id={message_id})")
+
 
                         # Deduplicate with Redis
                         last_msg_key = f"whatsapp:last_message:{phone_number}"
@@ -223,4 +248,59 @@ async def process_incoming_message(payload: dict):
         except Exception as e:
             logger.exception(f"Background processing failed: {e}")
 
+async def transcribe_audio_message(audio_id: str) -> str:
+    try:
+        access_token = os.getenv("ACCESS_TOKEN")
+        openai_api_key = os.getenv("OPENAI_API_KEY")
+        client = OpenAI(api_key=openai_api_key)
 
+        async with httpx.AsyncClient(timeout=30) as http_client:
+            # Get media URL
+            res = await http_client.get(
+                f"https://graph.facebook.com/v13.0/{audio_id}",
+                params={"access_token": access_token},
+            )
+            res.raise_for_status()
+            media_url = res.json()["url"]
+
+            # Download audio bytes
+            audio_res = await http_client.get(media_url, headers={"Authorization": f"Bearer {access_token}"})
+            audio_res.raise_for_status()
+            audio_bytes = audio_res.content
+
+        # Convert OGG/Opus → WAV in thread
+        def convert_ogg_to_wav(audio_bytes: bytes) -> BytesIO:
+            input_file = BytesIO(audio_bytes)
+            input_file.name = "audio.ogg"
+            output_file = BytesIO()
+            output_file.name = "audio.wav"
+
+            process = subprocess.run(
+                ["ffmpeg", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "wav", "pipe:1"],
+                input=input_file.read(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+
+            if process.returncode != 0:
+                raise RuntimeError(f"ffmpeg failed: {process.stderr.decode()}")
+
+            output_file.write(process.stdout)
+            output_file.seek(0)
+            return output_file
+
+        wav_file = await asyncio.to_thread(convert_ogg_to_wav, audio_bytes)
+
+        # Transcribe in thread
+        transcription = await asyncio.to_thread(
+            client.audio.transcriptions.create,
+            model="whisper-1",
+            file=wav_file,
+            language="en"
+        )
+
+        return transcription.text
+
+    except Exception as e:
+        logger.exception(f"Audio transcription failed: {e}")
+        return ""

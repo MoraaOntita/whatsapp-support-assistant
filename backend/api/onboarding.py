@@ -7,9 +7,9 @@ logger = logging.getLogger(__name__)
 
 # Onboarding steps mapped to DB columns and the questions to ask
 ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
-    1: {"field": "email", "question": "Welcome! Please provide your *Email*:"},
-    2: {"field": "first_name", "question": "Great! What is your *First Name*?"},
-    3: {"field": "surname", "question": "Thanks. What is your *Surname*?"},
+    1: {"field": "email", "question": "Welcome! This is LagosMum AI Assistant. Could you please provide your *Email* for registration?"},
+    2: {"field": "first_name", "question": "Awesome! What is your *First Name*?"},
+    3: {"field": "surname", "question": "Thanks. What is your *Surname/Second Name*?"},
     4: {
         "field": "phone_number",
         "question": "Can you confirm your *WhatsApp number*? You can type 'skip' if it's the same number you're using.",

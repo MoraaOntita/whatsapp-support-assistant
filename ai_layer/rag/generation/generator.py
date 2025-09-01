@@ -25,6 +25,7 @@ class RAGGenerator:
         self.timeout: int = int(gen_cfg.get("timeout", 30))
         self.max_retries: int = int(gen_cfg.get("max_retries", 3))
         self.backoff_base: float = float(gen_cfg.get("backoff_base", 1.0))
+        self.short_response_tokens: int = int(gen_cfg.get("short_response_tokens", 120))
 
         self.api_key = api_key or os.getenv("OPENAI_API_KEY")
         if not self.api_key:
@@ -71,7 +72,8 @@ class RAGGenerator:
         combined = query + "|" + "|".join(retrieved_texts)
         return sha256(combined.encode("utf-8")).hexdigest()
 
-    async def _generate_completion(self, messages, streaming=False):
+    async def _generate_completion(self, messages, streaming=False, max_tokens_override: Optional[int] = None):
+        max_tokens = max_tokens_override or self.max_tokens 
         if streaming:
             collected_chunks = []
 
@@ -80,7 +82,7 @@ class RAGGenerator:
                     model=self.model,
                     messages=messages,
                     temperature=self.temperature,
-                    max_tokens=self.max_tokens,
+                    max_tokens=max_tokens,
                     timeout=self.timeout,
                     stream=True,
                 )
@@ -89,7 +91,8 @@ class RAGGenerator:
                     delta = getattr(chunk.choices[0].delta, "content", "") or ""
                     collected_chunks.append(delta)
                 return "".join(collected_chunks).strip()
-
+            
+        
             content = await asyncio.to_thread(sync_stream)
             return content
 
@@ -98,14 +101,14 @@ class RAGGenerator:
                                             model=self.model,
                                             messages=messages,
                                             temperature=self.temperature,
-                                            max_tokens=self.max_tokens,
+                                            max_tokens=max_tokens,
                                             timeout=self.timeout)
             # Correct extraction for new SDK
             content = response.choices[0].message.content if response.choices and response.choices[0].message.content else ""
             return content
 
 
-    async def generate(self, query: str, matches: List[Any], use_streaming: bool = False, system_context: Optional[str] = None,) -> str:
+    async def generate(self, query: str, matches: List[Any], use_streaming: bool = False, system_context: Optional[str] = None, short_response: bool = False,) -> str:
         if not isinstance(query, str) or not query.strip():
             logger.warning("Empty/invalid query passed to generate()")
             return "Query cannot be empty."
@@ -136,7 +139,10 @@ class RAGGenerator:
                     f"Calling OpenAI (model={self.model}) attempt {attempt}/{self.max_retries} "
                     f"(streaming={use_streaming})"
                 )
-                content = await self._generate_completion(messages, streaming=use_streaming)
+                max_tokens_override = self.short_response_tokens if short_response else None
+                content = await self._generate_completion(
+                    messages, streaming=use_streaming, max_tokens_override=max_tokens_override
+                )
 
                 # Safely handle None or empty string
                 if not content:
