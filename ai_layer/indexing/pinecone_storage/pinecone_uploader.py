@@ -67,18 +67,37 @@ async def upload_to_pinecone(
     logger.info(f"Connecting to Pinecone index '{index_name}'...")
     pinecone_index = pc.Index(index_name)
 
-    vectors = []
+    # --- Collect stable IDs ---
+    doc_ids = []
     for i, doc in enumerate(documents):
+        vector_id = doc.metadata.get("id")
+        if not vector_id:
+            raise ValueError(f"Document {i} is missing deterministic 'id'")
+        doc_ids.append(vector_id)
+
+    # --- Fetch existing IDs ---
+    existing = await asyncio.to_thread(pinecone_index.fetch, ids=doc_ids)
+    existing_ids = set(existing.get("vectors", {}).keys())
+
+    # --- Filter only new documents ---
+    to_upload = [doc for doc in documents if doc.metadata["id"] not in existing_ids]
+
+    if not to_upload:
+        logger.info("No new documents to upload. Pinecone is up-to-date.")
+        return
+
+    vectors = []
+    for doc in to_upload:
         embedding = doc.metadata.get("embedding")
         if embedding is None:
-            raise ValueError(f"Document {i} missing embedding for upload.")
+            raise ValueError(f"Document {doc.metadata.get('id')} missing embedding for upload.")
 
-        # Copy metadata and remove the embedding key before sending metadata to Pinecone
         metadata = dict(doc.metadata)  # shallow copy
         metadata.pop("embedding", None)
 
-        vector_id = f"doc_{i}"
+        vector_id = doc.metadata["id"]  # <-- use deterministic/stable ID
         vectors.append((vector_id, embedding, metadata))
+
 
     logger.info(f"Upserting {len(vectors)} vectors to Pinecone index '{index_name}'...")
     await asyncio.to_thread(pinecone_index.upsert, vectors)

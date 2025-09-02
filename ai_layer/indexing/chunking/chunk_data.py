@@ -2,6 +2,7 @@ from typing import List
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.schema import Document
 from chunking.logger import get_logger
+from hashlib import sha256
 
 logger = get_logger(__name__)
 
@@ -13,7 +14,6 @@ def chunk_documents(documents: List[Document], chunk_size: int, chunk_overlap: i
 
     for doc in documents:
         try:
-            # Clean metadata by stripping large fields
             cleaned_metadata = {
                 k: v for k, v in doc.metadata.items()
                 if isinstance(v, str) and len(v) < 1000
@@ -25,6 +25,12 @@ def chunk_documents(documents: List[Document], chunk_size: int, chunk_overlap: i
 
             logger.info(f"Chunking document: {title} from {source_path}")
             doc_chunks = splitter.get_nodes_from_documents([doc])
+
+            # --- Assign deterministic IDs ---
+            for chunk in doc_chunks:
+                combined = chunk.text + "|" + "|".join([str(chunk.metadata.get(k, "")) for k in sorted(chunk.metadata.keys())])
+                chunk.metadata["id"] = sha256(combined.encode("utf-8")).hexdigest()
+            # ---------------------------------
 
             logger.info(f"→ {len(doc_chunks)} chunks generated for: {title}")
             chunks.extend(doc_chunks)
