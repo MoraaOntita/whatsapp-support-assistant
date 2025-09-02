@@ -1,4 +1,5 @@
 import os
+import regex
 import logging
 import asyncio
 from typing import Any, Dict, List, Optional
@@ -11,6 +12,14 @@ from dotenv import load_dotenv
 load_dotenv()
 
 logger = logging.getLogger(__name__)
+
+def is_emoji_only(text: str) -> bool:
+    """
+    Returns True if the string contains only emojis (including ZWJ sequences and skin tones).
+    Spaces are ignored.
+    """
+    emoji_pattern = regex.compile(r'^\p{Emoji}+$', regex.UNICODE)
+    return bool(text.strip()) and bool(emoji_pattern.fullmatch(text.strip()))
 
 class RAGGenerator:
     def __init__(self, config: Dict[str, Any], api_key: Optional[str] = None):
@@ -122,10 +131,14 @@ class RAGGenerator:
             logger.info("No retrieved context provided to generator.")
             return "No relevant context found."
 
-        cache_key = self._hash_inputs(query, retrieved_texts)
-        if cache_key in self._answer_cache:
-            logger.info("Cache hit for generated answer.")
-            return self._answer_cache[cache_key]
+        # Only use cache if query is NOT emoji-only
+        if not is_emoji_only(query):
+            cache_key = self._hash_inputs(query, retrieved_texts)
+            if cache_key in self._answer_cache:
+                logger.info("Cache hit for generated answer.")
+                return self._answer_cache[cache_key]
+        else:
+            logger.info("Bypassing cache for emoji-only query.")
 
         messages = build_messages(query, retrieved_texts, system_context=system_context)
 
@@ -152,7 +165,10 @@ class RAGGenerator:
                     f"Generation successful (attempt={attempt}) length={len(content)} chars"
                 )
 
-                self._answer_cache[cache_key] = content
+                # Save to cache only if not emoji-only
+                if not is_emoji_only(query):
+                    self._answer_cache[cache_key] = content
+
                 return content
 
             except Exception as exc:
