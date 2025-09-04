@@ -16,7 +16,7 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 # Redis URL
-REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
+REDIS_URL = os.getenv("REDIS_URL")
 
 # Singleton Redis client
 redis_client: Optional[redis.Redis] = None

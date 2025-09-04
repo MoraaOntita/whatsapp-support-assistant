@@ -25,7 +25,7 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     2: {
         "field": "first_name",
         "question": (
-            "Yay, thank you! My name is Fami (short for Family 😄). "
+            "Yay, thank you! My name is Savi. "
             "How would you like me to address you?"
         ),
     },
