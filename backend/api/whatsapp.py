@@ -300,16 +300,20 @@ async def process_incoming_message(payload: dict):
                     
                     whatsapp_answer = markdown_to_whatsapp(answer)
 
-                    await store_chat_history(
+                    # 1. Send WhatsApp reply ASAP (critical path)
+                    await send_whatsapp_text(phone_number, whatsapp_answer)
+
+                    # 2. Offload non-critical tasks to background
+                    asyncio.create_task(store_chat_history(
                         user_id=None,
                         phone_number=phone_number,
                         query=text,
                         answer=whatsapp_answer,
                         source="whatsapp"
-                    )
+                    ))
 
-                    await send_whatsapp_text(phone_number, whatsapp_answer)
-                    await set_cache(last_msg_key, message_id, ttl=300)
+                    asyncio.create_task(set_cache(last_msg_key, message_id, ttl=300))
+                    
     except Exception as e:
         logger.exception(f"Background processing failed: {e}")
 

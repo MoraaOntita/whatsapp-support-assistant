@@ -22,9 +22,6 @@ generator = RAGGenerator(config=config)
 
 @router.post("/query", response_model=QueryResponse)
 async def rag_query(request: QueryRequest, user=Depends(get_current_user)):
-    """
-    Handle RAG query requests from web or WhatsApp.
-    """
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
@@ -37,7 +34,7 @@ async def rag_query(request: QueryRequest, user=Depends(get_current_user)):
         identifier = user["id"] if request.source == "web" else request.phone_number
         cache_key = normalize_cache_key(request.query, request.source, identifier)
 
-        # Attempt to fetch from cache
+        # Attempt cache
         cached = await get_cache(cache_key)
         if cached:
             logger.info(f"Cache hit for {cache_key}")
@@ -50,37 +47,38 @@ async def rag_query(request: QueryRequest, user=Depends(get_current_user)):
         if not matches:
             return QueryResponse(answer="No results found.", matches=[])
 
-        # Generate answer
+        # Generate answer (critical path)
         answer = await generator.generate(
             request.query,
             matches,
             use_streaming=request.use_streaming
         )
 
-        # Store chat in Supabase
+        # Send response to user ASAP
+        response = QueryResponse(answer=answer, matches=matches)
+
+        # Offload Supabase + cache in background
+        import asyncio
         if request.source == "web":
-            await store_chat_history(
+            asyncio.create_task(store_chat_history(
                 user_id=user["id"],
                 phone_number=None,
                 query=request.query,
                 answer=answer,
                 source="web"
-            )
+            ))
         elif request.source == "whatsapp":
-            await store_chat_history(
+            asyncio.create_task(store_chat_history(
                 user_id=None,
                 phone_number=request.phone_number,
                 query=request.query,
                 answer=answer,
                 source="whatsapp"
-            )
-        else:
-            raise HTTPException(status_code=400, detail="Invalid source")
+            ))
 
-        # Save to cache (answer + matches)
-        await set_cache(cache_key, {"answer": answer, "matches": matches}, ttl=600)
+        asyncio.create_task(set_cache(cache_key, {"answer": answer, "matches": matches}, ttl=600))
 
-        return QueryResponse(answer=answer, matches=matches)
+        return response
 
     except Exception as e:
         logger.exception(f"Error processing query '{request.query}': {e}")
