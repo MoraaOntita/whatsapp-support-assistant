@@ -270,17 +270,13 @@ async def process_incoming_message(payload: dict):
                     user_profile = await get_user_profile(phone_number)
 
                     if not user_profile or not user_profile.get("registered"):
-                        msg_ts = int(msg.get("timestamp", 0))
-                        reply = await handle_onboarding(phone_number, text, msg_ts)
-                        if reply:
-                            await send_whatsapp_text(phone_number, reply)
-
+                        reply = await handle_onboarding(phone_number, text)
+                        await send_whatsapp_text(phone_number, reply)
                         user_profile = await get_user_profile(phone_number)
                         if not user_profile:
                             logger.warning(f"Profile still missing after onboarding for {phone_number}")
                         await set_cache(last_msg_key, message_id, ttl=300)
                         continue
-
 
                     await set_cache(last_msg_key, message_id, ttl=300)
 
