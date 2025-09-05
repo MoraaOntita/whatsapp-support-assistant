@@ -194,6 +194,6 @@ async def handle_onboarding(phone_number: str, user_message: str) -> str:
 
     # Step 5: Return next question or completion
     if next_step > len(ONBOARDING_FLOW):
-        return "Thank you for registering! You can now chat freely with the bot."
+        return "Great! You’re all set. Thank you for registering — what’s on your mind right now?"
     else:
         return ONBOARDING_FLOW[next_step]["question"]
