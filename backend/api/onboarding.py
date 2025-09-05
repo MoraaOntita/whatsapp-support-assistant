@@ -2,6 +2,7 @@ import logging
 import re
 from typing import Dict, Any
 from fastapi import HTTPException
+from datetime import datetime, timezone
 from ..dependencies.supabase_client import supabase
 
 logger = logging.getLogger(__name__)
@@ -100,7 +101,7 @@ PARENTING_STYLE_MAP = {
 }
 
 
-async def handle_onboarding(phone_number: str, user_message: str) -> str:
+async def handle_onboarding(phone_number: str, user_message: str, message_timestamp: int) -> str:
     """
     Handle onboarding logic for WhatsApp users.
     Returns the next question or a completion message.
@@ -113,11 +114,18 @@ async def handle_onboarding(phone_number: str, user_message: str) -> str:
         logger.error(f"Supabase query failed: {e}")
         raise HTTPException(status_code=500, detail="Database error. Please try again later.")
 
+    msg_dt = datetime.fromtimestamp(message_timestamp, tz=timezone.utc)
+
     # Step 1: New user
     if not user:
         logger.info(f"New user detected: {phone_number}")
         supabase.table("users").insert(
-            {"phone_number": phone_number, "registration_step": 1, "registered": False}
+            {
+                "phone_number": phone_number,
+                "registration_step": 1,
+                "registered": False,
+                "onboarding_step_started_at": datetime.now(timezone.utc).isoformat(),
+            }
         ).execute()
         return ONBOARDING_FLOW[1]["question"]
 
@@ -130,6 +138,17 @@ async def handle_onboarding(phone_number: str, user_message: str) -> str:
     msg = user_message.strip()
     update_data: Dict[str, Any] = {}
 
+    # --- Guard against stale messages ---
+    step_started = user.get("onboarding_step_started_at")
+    if step_started:
+        try:
+            step_started_dt = datetime.fromisoformat(step_started)
+            if msg_dt < step_started_dt:
+                logger.warning(f"Ignoring stale message from {phone_number}: '{msg}' (msg at {msg_dt}, step started {step_started_dt})")
+                return None  # return nothing, bot won't send next question
+        except Exception as e:
+            logger.error(f"Error parsing step_started timestamp: {e}")
+
     # --- Early skip behavior for steps 4–8 ---
     if msg.lower() == "skip" and 4 <= step <= 8:
         update_data[field] = None
@@ -141,7 +160,8 @@ async def handle_onboarding(phone_number: str, user_message: str) -> str:
             logger.error(f"Supabase update failed: {e}")
             raise HTTPException(status_code=500, detail="Database update error.")
         return "Thank you for registering! You can now chat freely with the bot."
-
+    
+    
     # --- Normal validation per field ---
     if field == "email":
         if not EMAIL_REGEX.match(msg):
@@ -183,6 +203,7 @@ async def handle_onboarding(phone_number: str, user_message: str) -> str:
     # Step 4: Update DB and move forward
     next_step = step + 1
     update_data["registration_step"] = next_step
+    update_data["onboarding_step_started_at"] = datetime.now(timezone.utc).isoformat()
     if next_step > len(ONBOARDING_FLOW):
         update_data["registered"] = True
 
@@ -191,6 +212,13 @@ async def handle_onboarding(phone_number: str, user_message: str) -> str:
     except Exception as e:
         logger.error(f"Supabase update failed: {e}")
         raise HTTPException(status_code=500, detail="Database update error.")
+
+    # Step 5: Return next question or completion
+    if next_step > len(ONBOARDING_FLOW):
+        return "Thank you for registering! You can now chat freely with the bot."
+    else:
+        return ONBOARDING_FLOW[next_step]["question"]
+
 
     # Step 5: Return next question or completion
     if next_step > len(ONBOARDING_FLOW):
