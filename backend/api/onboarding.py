@@ -1,7 +1,9 @@
 import logging
 import re
-from typing import Dict, Any
+import asyncio
+from typing import Dict, Any, Optional
 from fastapi import HTTPException
+from datetime import datetime, timezone
 from ..dependencies.supabase_client import supabase
 
 logger = logging.getLogger(__name__)
@@ -100,28 +102,73 @@ PARENTING_STYLE_MAP = {
 }
 
 
-async def handle_onboarding(phone_number: str, user_message: str) -> str:
-    """
-    Handle onboarding logic for WhatsApp users.
-    Returns the next question or a completion message.
-    """
+async def _supabase_select_user(phone_number: str):
+    # run the blocking supabase call off the event loop
+    return await asyncio.to_thread(
+        lambda: supabase.table("users").select("*").eq("phone_number", phone_number).execute()
+    )
 
+async def _supabase_insert_user(payload: dict):
+    return await asyncio.to_thread(lambda: supabase.table("users").insert(payload).execute())
+
+async def _supabase_update_user(user_id: Any, update_data: Dict[str, Any]):
+    return await asyncio.to_thread(lambda: supabase.table("users").update(update_data).eq("id", user_id).execute())
+
+def _parse_iso_timestamp(iso_str: str) -> Optional[datetime]:
+    # handle trailing Z (UTC) and other formats
+    if not iso_str:
+        return None
     try:
-        res = supabase.table("users").select("*").eq("phone_number", phone_number).execute()
-        user = res.data[0] if res.data else None
+        # some stores write 'Z' (Zulu) which fromisoformat can't handle -> convert
+        if iso_str.endswith("Z"):
+            iso_str = iso_str[:-1] + "+00:00"
+        return datetime.fromisoformat(iso_str)
     except Exception as e:
-        logger.error(f"Supabase query failed: {e}")
+        logger.debug(f"Could not parse ISO timestamp '{iso_str}': {e}")
+        return None
+
+async def handle_onboarding(phone_number: str, user_message: str, message_timestamp: Optional[int]) -> Optional[str]:
+    """
+    Returns the reply text to send, or None to indicate the message should be ignored (stale).
+    """
+    try:
+        res = await _supabase_select_user(phone_number)
+    except Exception as e:
+        logger.exception("Supabase query failed")
         raise HTTPException(status_code=500, detail="Database error. Please try again later.")
+
+    user = res.data[0] if getattr(res, "data", None) else None
+
+    # normalize timestamp: if missing, treat as "now" (don't mark as stale)
+    try:
+        if message_timestamp in (None, 0):
+            msg_dt = datetime.now(timezone.utc)
+        else:
+            ts = int(message_timestamp)
+            if ts > 1e12:  # milliseconds
+                ts = ts // 1000
+            msg_dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+    except Exception:
+        msg_dt = datetime.now(timezone.utc)
 
     # Step 1: New user
     if not user:
-        logger.info(f"New user detected: {phone_number}")
-        supabase.table("users").insert(
-            {"phone_number": phone_number, "registration_step": 1, "registered": False}
-        ).execute()
+        logger.info(f"New user detected: {phone_number} (creating user record)")
+        try:
+            await _supabase_insert_user(
+                {
+                    "phone_number": phone_number,
+                    "registration_step": 1,
+                    "registered": False,
+                    "onboarding_step_started_at": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+        except Exception:
+            logger.exception("Supabase insert failed")
+            raise HTTPException(status_code=500, detail="Database error.")
         return ONBOARDING_FLOW[1]["question"]
 
-    # Step 2: Already registered
+    # Already registered
     if user.get("registered"):
         return "You are already registered. You can now chat freely with the bot."
 
@@ -130,70 +177,82 @@ async def handle_onboarding(phone_number: str, user_message: str) -> str:
     msg = user_message.strip()
     update_data: Dict[str, Any] = {}
 
-    # --- Early skip behavior for steps 4–8 ---
-    if msg.lower() == "skip" and 4 <= step <= 8:
+    # Guard against stale messages
+    step_started = user.get("onboarding_step_started_at")
+    if step_started:
+        step_started_dt = _parse_iso_timestamp(step_started)
+        if step_started_dt and msg_dt < step_started_dt:
+            logger.info(
+                f"Ignoring stale onboarding message for {phone_number}: msg_at={msg_dt.isoformat()} "
+                f"step_started={step_started_dt.isoformat()}"
+            )
+            return None
+
+    # --- Global skip for optional steps (5–8) ---
+    if msg.lower() == "skip" and step >= 5:
+        logger.info(f"User {phone_number} skipped step {step} ({field})")
         update_data[field] = None
-        update_data["registration_step"] = len(ONBOARDING_FLOW) + 1
-        update_data["registered"] = True
-        try:
-            supabase.table("users").update(update_data).eq("id", user["id"]).execute()
-        except Exception as e:
-            logger.error(f"Supabase update failed: {e}")
-            raise HTTPException(status_code=500, detail="Database update error.")
-        return "Thank you for registering! You can now chat freely with the bot."
-
-    # --- Normal validation per field ---
-    if field == "email":
-        if not EMAIL_REGEX.match(msg):
-            return "That doesn't look like a valid email. Please try again."
-        update_data[field] = msg.lower()
-
-    elif field == "gender":
-        if msg.lower() not in {"male", "female", "other"}:
-            return "Please reply with Male, Female, or Other."
-        update_data[field] = msg.capitalize()
-
-    elif field == "consent_optional":
-        if msg.lower() not in {"okay", "skip"}:
-            return "Please reply with 'okay' to continue or 'skip' if you’d rather not."
-        update_data[field] = True if msg.lower() == "okay" else False
-
-    elif field == "num_children":
-        try:
-            update_data[field] = int(msg)
-        except ValueError:
-            return "Please provide a valid number for children."
-
-    elif field == "digital_concerns":
-        selections = [x.strip().lower() for x in msg.split(",")]
-        mapped = [DIGITAL_CONCERNS_MAP.get(x) for x in selections if x in DIGITAL_CONCERNS_MAP]
-        if not mapped:
-            return "Please reply with at least one valid choice (a–g)."
-        update_data[field] = mapped
-
-    elif field == "parenting_style":
-        mapped = PARENTING_STYLE_MAP.get(msg.lower())
-        if not mapped:
-            return "Invalid choice. Please reply with a, b, c, or d."
-        update_data[field] = mapped
-
     else:
-        update_data[field] = msg
+        # normal validation...
+        if field == "email":
+            if not EMAIL_REGEX.match(msg):
+                return "That doesn't look like a valid email. Please try again."
+            update_data[field] = msg.lower()
+        elif field == "gender":
+            if msg.lower() not in {"male", "female", "other"}:
+                return "Please reply with Male, Female, or Other."
+            update_data[field] = msg.capitalize()
+        elif field == "consent_optional":
+            if msg.lower() not in {"okay", "skip"}:
+                return "Please reply with 'okay' to continue or 'skip' if you’d rather not."
+            update_data[field] = True if msg.lower() == "okay" else False
+        elif field == "num_children":
+            try:
+                update_data[field] = int(msg)
+            except ValueError:
+                return "Please provide a valid number for children."
+        elif field == "digital_concerns":
+            selections = [x.strip().lower() for x in msg.split(",")]
+            mapped = [DIGITAL_CONCERNS_MAP.get(x) for x in selections if x in DIGITAL_CONCERNS_MAP]
+            if not mapped:
+                return (
+                    "Please reply with at least one valid choice (a–g):\n"
+                    "a. Screen Addiction\n"
+                    "b. Online Safety\n"
+                    "c. AI Companions\n"
+                    "d. Cyberbullying\n"
+                    "e. Porn Exposure\n"
+                    "f. Mental Health\n"
+                    "g. Video Games"
+                )
+            update_data[field] = mapped
+        elif field == "parenting_style":
+            mapped = PARENTING_STYLE_MAP.get(msg.lower())
+            if not mapped:
+                return (
+                    "Invalid choice. Please reply with a, b, c, or d:\n"
+                    "a. Strict\nb. Lenient\nc. Balanced\nd. Curious and learning"
+                )
+            update_data[field] = mapped
+        else:
+            update_data[field] = msg
 
-    # Step 4: Update DB and move forward
+    # Prepare next step metadata
     next_step = step + 1
     update_data["registration_step"] = next_step
+    update_data["onboarding_step_started_at"] = datetime.now(timezone.utc).isoformat()
     if next_step > len(ONBOARDING_FLOW):
         update_data["registered"] = True
 
     try:
-        supabase.table("users").update(update_data).eq("id", user["id"]).execute()
-    except Exception as e:
-        logger.error(f"Supabase update failed: {e}")
+        await _supabase_update_user(user["id"], update_data)
+        logger.info(f"User {phone_number} completed step {step}: {field}={update_data.get(field)}")
+    except Exception:
+        logger.exception("Supabase update failed")
         raise HTTPException(status_code=500, detail="Database update error.")
 
-    # Step 5: Return next question or completion
+    # Return next question or completion
     if next_step > len(ONBOARDING_FLOW):
-        return "Great! You’re all set. Thank you for registering — what’s on your mind right now?"
+        return "Thank you for registering! You can now chat freely with the bot."
     else:
         return ONBOARDING_FLOW[next_step]["question"]

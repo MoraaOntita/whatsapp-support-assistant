@@ -9,7 +9,6 @@ import subprocess
 from io import BytesIO
 from openai import OpenAI
 from fastapi import APIRouter, Request, HTTPException, BackgroundTasks
-from dotenv import load_dotenv
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from ..dependencies.cache import get_cache, set_cache, normalize_cache_key
@@ -19,6 +18,10 @@ from ..api.onboarding import handle_onboarding
 from ..utils.personalization import build_personalized_context, format_greeting
 from ai_layer.rag.generation.prompts import build_messages
 from fastapi.responses import PlainTextResponse
+
+from dotenv import load_dotenv
+load_dotenv()
+
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -46,12 +49,13 @@ async def get_user_profile(phone_number: str) -> dict:
             res = await client.get(f"{SUPABASE_URL}/rest/v1/users", params=params, headers=headers)
             if res.status_code != 200:
                 logger.error(f"Supabase query failed ({res.status_code}): {res.text}")
-                return {}
+                # distinguish between query error and empty result
+                return {"_error": True}
             rows = res.json()
             return rows[0] if rows else {}
     except Exception as e:
         logger.exception(f"Error fetching user profile: {e}")
-        return {}
+        return {"_error": True}
 
 async def send_whatsapp_text(to_phone: str, body: str) -> None:
     if not body or not body.strip():
@@ -90,7 +94,6 @@ def markdown_to_whatsapp(md_text: str) -> str:
     md_text = re.sub(r"^\s*(\d+)\.\s+", r"\1. ", md_text, flags=re.MULTILINE)
     md_text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", md_text)
     md_text = re.sub(r"__(.+?)__", r"_\1_", md_text)
-    md_text = md_text.replace("", "")
     md_text = re.sub(r"\n{3,}", "\n\n", md_text)
     return md_text.strip()
 
@@ -221,100 +224,79 @@ async def handle_audio_message(audio_id: str) -> str:
 # -------------------- Core Processor --------------------
 async def process_incoming_message(payload: dict):
     try:
+        logger.info("process_incoming_message started")
         for e in payload.get("entry", []):
             for change in e.get("changes", []):
                 value = change.get("value", {})
                 if "messages" not in value:
-                    logger.debug("Non-message event received, ignoring.")
+                    logger.debug("No messages in webhook change; skipping")
                     continue
                 for msg in value.get("messages", []):
                     phone_number = msg["from"]
                     message_id = msg.get("id")
-                    msg_type = msg.get("type")
-                    last_msg_key = f"whatsapp:last_message:{phone_number}"
-                    last_message = await get_cache(last_msg_key)
-                    if last_message == message_id:
-                        logger.info(f"Duplicate message detected for {phone_number}, skipping.")
+                    msg_ts = int(msg.get("timestamp", 0))
+                    last_ts_key = f"whatsapp:last_ts:{phone_number}"
+                    last_ts = await get_cache(last_ts_key) or 0
+                    try:
+                        last_ts_int = int(last_ts)
+                    except Exception:
+                        last_ts_int = 0
+                    # If the message is older-or-equal to last processed timestamp, skip
+                    if msg_ts <= last_ts_int:
+                        logger.info(f"Ignoring stale message id={message_id} ts={msg_ts} <= last_ts={last_ts_int}")
                         continue
 
-                    # ---------------- Message Type Handling ----------------
-
-                    if msg_type == "text" and "text" in msg:
+                    # proceed to process (we already reserved the timestamp at receipt, but be safe)
+                    # determine text
+                    if msg.get("type") == "text" and "text" in msg:
                         text = msg["text"]["body"]
-                    elif msg_type == "audio" and "audio" in msg:
+                    elif msg.get("type") == "audio" and "audio" in msg:
                         text = await handle_audio_message(msg["audio"]["id"])
                         if not text.strip():
-                            await send_whatsapp_text(
-                                phone_number,
-                                "Sorry, I couldn't understand your audio. Please type your message instead."
-                            )
-                            await set_cache(last_msg_key, message_id, ttl=300)
+                            await send_whatsapp_text(phone_number, "Sorry, I couldn't understand your audio. Please type your message instead.")
+                            # mark message as processed (we did send a reply)
+                            await set_cache(last_ts_key, msg_ts, ttl=3600)
                             continue
-
-                    # unsupported media
-                    elif msg_type in ["image", "video", "sticker", "document", "location", "contacts"]:
-                        await send_whatsapp_text(
-                            phone_number,
-                            f"Hi! I see you sent a {msg_type}. Currently, I can only process text, emojis, and audio messages. "
-                            "Please type your message or send audio, and I'll be happy to help!"
-                        )
-                        await set_cache(last_msg_key, message_id, ttl=300)
-                        logger.info(f"Unsupported message type '{msg_type}' from {phone_number}")
-                        continue
                     else:
-                        logger.info(f"Unknown message type received: {msg_type}")
+                        # unsupported -> immediate reply and mark processed
+                        await send_whatsapp_text(phone_number, f"Hi! I see you sent a {msg.get('type')}. Currently I can only process text, emojis, and audio.")
+                        await set_cache(last_ts_key, msg_ts, ttl=3600)
                         continue
 
-                    logger.info(f"Received message from {phone_number}: {text} (id={message_id})")
+                    logger.info(f"Processing message from {phone_number}: id={message_id} ts={msg_ts}")
 
                     user_profile = await get_user_profile(phone_number)
 
-                    if not user_profile or not user_profile.get("registered"):
-                        reply = await handle_onboarding(phone_number, text)
-                        await send_whatsapp_text(phone_number, reply)
-                        user_profile = await get_user_profile(phone_number)
-                        if not user_profile:
-                            logger.warning(f"Profile still missing after onboarding for {phone_number}")
-                        await set_cache(last_msg_key, message_id, ttl=300)
+                    if user_profile.get("_error"):
+                        await send_whatsapp_text(phone_number, "Sorry, I’m having trouble checking your account. Please try again shortly.")
+                        await set_cache(last_ts_key, msg_ts, ttl=3600)
                         continue
 
-                    await set_cache(last_msg_key, message_id, ttl=300)
+                    if not user_profile or not user_profile.get("registered"):
+                        reply = await handle_onboarding(phone_number, text, msg_ts)
+                        if reply:
+                            await send_whatsapp_text(phone_number, reply)
+                            # only mark processed if we sent something
+                            await set_cache(last_ts_key, msg_ts, ttl=3600)
+                        else:
+                            logger.info(f"Onboarding handler returned None for msg id={message_id} (stale). Not marking processed.")
+                        continue
 
-                    profile_key = f"user:{phone_number}:profile_sent"
-                    send_profile = not await get_cache(profile_key)
-                    if send_profile and user_profile:
-                        context_profile = user_profile
-                        await set_cache(profile_key, True)
-                    else:
-                        context_profile = {}
-
-                    if not user_profile:
-                        logger.warning(f"No user profile found for {phone_number} even after onboarding")
-
-                    if msg_type not in ["text", "audio"]:
-                        logger.info(f"Ignoring unsupported message type {msg_type}")
-
+                    # user registered: generate reply
                     if is_emoji_only(text):
-                        answer = await handle_emoji_message(phone_number, text, context_profile)
+                        answer = await handle_emoji_message(phone_number, text, user_profile)
                     else:
-                            answer = await handle_text_message(phone_number, text, context_profile)
-                    
+                        answer = await handle_text_message(phone_number, text, user_profile)
+
                     whatsapp_answer = markdown_to_whatsapp(answer)
-
-                    # 1. Send WhatsApp reply ASAP (critical path)
                     await send_whatsapp_text(phone_number, whatsapp_answer)
+                    # mark processed now
+                    await set_cache(last_ts_key, msg_ts, ttl=3600)
 
-                    # 2. Offload non-critical tasks to background
-                    asyncio.create_task(store_chat_history(
-                        user_id=None,
-                        phone_number=phone_number,
-                        query=text,
-                        answer=whatsapp_answer,
-                        source="whatsapp"
-                    ))
+                    # background store history (not critical to blocking)
+                    asyncio.create_task(store_chat_history(user_id=None, phone_number=phone_number, query=text, answer=whatsapp_answer, source="whatsapp"))
 
-                    asyncio.create_task(set_cache(last_msg_key, message_id, ttl=300))
-                    
+        logger.info("process_incoming_message finished")
     except Exception as e:
         logger.exception(f"Background processing failed: {e}")
 
@@ -337,6 +319,7 @@ async def verify_webhook(request: Request):
 async def receive_message(request: Request, background_tasks: BackgroundTasks):
     try:
         payload = await request.json()
+        logger.info("Webhook received request")
         logger.debug(f"Incoming WhatsApp payload: {payload}")
         background_tasks.add_task(process_incoming_message, payload)
         return {"status": "ack"}
