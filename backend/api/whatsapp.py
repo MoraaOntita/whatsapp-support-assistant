@@ -325,10 +325,11 @@ async def verify_webhook(request: Request):
     challenge = request.query_params.get("hub.challenge")
     if mode == "subscribe" and token == WHATSAPP_VERIFY_TOKEN:
         logger.info("Webhook verified successfully")
-        return int(challenge)
+        return challenge  # return raw string
     else:
         logger.warning("Webhook verification failed")
         raise HTTPException(status_code=403, detail="Verification failed")
+
 
 @router.post("/webhook")
 async def receive_message(request: Request, background_tasks: BackgroundTasks):
