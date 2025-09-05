@@ -18,6 +18,7 @@ from ..dependencies.supabase_client import store_chat_history
 from ..api.onboarding import handle_onboarding
 from ..utils.personalization import build_personalized_context, format_greeting
 from ai_layer.rag.generation.prompts import build_messages
+from fastapi.responses import PlainTextResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -323,13 +324,14 @@ async def verify_webhook(request: Request):
     mode = request.query_params.get("hub.mode")
     token = request.query_params.get("hub.verify_token")
     challenge = request.query_params.get("hub.challenge")
-    if mode == "subscribe" and token == WHATSAPP_VERIFY_TOKEN:
+
+    if mode == "subscribe" and token == WHATSAPP_VERIFY_TOKEN and challenge:
         logger.info("Webhook verified successfully")
-        return challenge  # return raw string
+        return PlainTextResponse(content=challenge, status_code=200)
     else:
         logger.warning("Webhook verification failed")
         raise HTTPException(status_code=403, detail="Verification failed")
-
+    
 
 @router.post("/webhook")
 async def receive_message(request: Request, background_tasks: BackgroundTasks):
