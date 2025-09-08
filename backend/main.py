@@ -14,10 +14,34 @@ load_dotenv()
 # -----------------------------
 # Logging
 # -----------------------------
-logging.basicConfig(
-    level=logging.DEBUG,
-    format="%(asctime)s [%(levelname)s] %(name)s - %(message)s"
-)
+LOGGING_CONFIG = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "default": {
+            "format": "%(asctime)s [%(levelname)s] %(name)s - %(message)s",
+        },
+    },
+    "handlers": {
+        "default": {
+            "level": "DEBUG",
+            "class": "logging.StreamHandler",
+            "formatter": "default",
+        },
+    },
+    "root": {
+        "level": "DEBUG",
+        "handlers": ["default"],
+    },
+    "loggers": {
+        "uvicorn": {"level": "INFO"},          # keep uvicorn core quieter
+        "uvicorn.error": {"level": "INFO"},
+        "uvicorn.access": {"level": "INFO"},   # or DEBUG if you want every access line
+        "backend": {"level": "DEBUG"},         # backend logs
+    },
+}
+
+logging.config.dictConfig(LOGGING_CONFIG)
 logger = logging.getLogger("backend")
 
 
