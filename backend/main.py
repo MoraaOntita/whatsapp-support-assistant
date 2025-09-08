@@ -20,6 +20,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("backend")
 
+
 # -----------------------------
 # Validate critical environment variables
 # -----------------------------
