@@ -18,6 +18,8 @@ from ..api.onboarding import handle_onboarding
 from ..utils.personalization import build_personalized_context, format_greeting
 from ai_layer.rag.generation.prompts import build_messages
 from fastapi.responses import PlainTextResponse
+from datetime import datetime, timezone
+
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -235,6 +237,7 @@ async def process_incoming_message(payload: dict):
                     phone_number = msg["from"]
                     message_id = msg.get("id")
                     msg_ts = int(msg.get("timestamp", 0))
+                    msg_dt = datetime.fromtimestamp(msg_ts, tz=timezone.utc) 
                     last_ts_key = f"whatsapp:last_ts:{phone_number}"
                     last_ts = await get_cache(last_ts_key) or 0
                     try:
@@ -273,7 +276,7 @@ async def process_incoming_message(payload: dict):
                         continue
 
                     if not user_profile or not user_profile.get("registered"):
-                        reply = await handle_onboarding(phone_number, text, msg_ts)
+                        reply = await handle_onboarding(phone_number, text, msg_dt)
                         if reply:
                             await send_whatsapp_text(phone_number, reply)
                             # only mark processed if we sent something

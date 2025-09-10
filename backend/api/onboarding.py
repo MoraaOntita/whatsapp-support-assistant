@@ -1,7 +1,7 @@
 import logging
 import re
 import asyncio
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Union
 from fastapi import HTTPException
 from datetime import datetime, timezone
 from ..dependencies.supabase_client import supabase
@@ -127,7 +127,7 @@ def _parse_iso_timestamp(iso_str: str) -> Optional[datetime]:
         logger.debug(f"Could not parse ISO timestamp '{iso_str}': {e}")
         return None
 
-async def handle_onboarding(phone_number: str, user_message: str, message_timestamp: Optional[int]) -> Optional[str]:
+async def handle_onboarding(phone_number: str, user_message: str, message_datetime: Optional[datetime]) -> Optional[str]:
     """
     Returns the reply text to send, or None to indicate the message should be ignored (stale).
     """
@@ -140,16 +140,13 @@ async def handle_onboarding(phone_number: str, user_message: str, message_timest
     user = res.data[0] if getattr(res, "data", None) else None
 
     # normalize timestamp: if missing, treat as "now" (don't mark as stale)
-    try:
-        if message_timestamp in (None, 0):
-            msg_dt = datetime.now(timezone.utc)
-        else:
-            ts = int(message_timestamp)
-            if ts > 1e12:  # milliseconds
-                ts = ts // 1000
-            msg_dt = datetime.fromtimestamp(ts, tz=timezone.utc)
-    except Exception:
+    if message_datetime is None:
         msg_dt = datetime.now(timezone.utc)
+    else:
+        # Ensure it's a datetime object, else convert or raise
+        if not isinstance(message_datetime, datetime):
+            raise ValueError("message_datetime must be a datetime object or None")
+        msg_dt = message_datetime
 
     # Step 1: New user
     if not user:
