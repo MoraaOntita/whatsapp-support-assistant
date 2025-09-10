@@ -115,17 +115,20 @@ async def _supabase_update_user(user_id: Any, update_data: Dict[str, Any]):
     return await asyncio.to_thread(lambda: supabase.table("users").update(update_data).eq("id", user_id).execute())
 
 def _parse_iso_timestamp(iso_str: str) -> Optional[datetime]:
-    # handle trailing Z (UTC) and other formats
     if not iso_str:
         return None
     try:
-        # some stores write 'Z' (Zulu) which fromisoformat can't handle -> convert
         if iso_str.endswith("Z"):
             iso_str = iso_str[:-1] + "+00:00"
-        return datetime.fromisoformat(iso_str)
+        dt = datetime.fromisoformat(iso_str)
+        # If naive, assume UTC and make aware
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
     except Exception as e:
         logger.debug(f"Could not parse ISO timestamp '{iso_str}': {e}")
         return None
+
 
 async def handle_onboarding(phone_number: str, user_message: str, message_datetime: Optional[datetime]) -> Optional[str]:
     """
