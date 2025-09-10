@@ -20,7 +20,7 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     1: {
         "field": "email",
         "question": (
-            "Hey! I’m your AI parenting buddy, and I’d love to get to know you better. "
+            "Hey! I’m your parenting support, and I’d love to get to know you better. "
             "Could you share your *Email Address*? This will help us sign you in and give you a better experience!"
         ),
     },
