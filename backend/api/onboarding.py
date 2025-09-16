@@ -11,6 +11,11 @@ from ..utils.whatsapp_utils import markdown_to_whatsapp
 
 logger = logging.getLogger(__name__)
 
+from datetime import timedelta
+
+STALE_TOLERANCE = timedelta(seconds=5)  # 5-second tolerance
+
+
 # -----------------------------
 # Regex for email validation
 # -----------------------------
@@ -162,7 +167,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
                     "phone_number": phone_number,
                     "registration_step": 1,
                     "registered": False,
-                    "onboarding_step_started_at": datetime.now(timezone.utc).isoformat(),
+                    "onboarding_step_started_at": msg_dt.isoformat(),
                 }
             )
         except Exception:
@@ -183,12 +188,13 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
     step_started = user.get("onboarding_step_started_at")
     if step_started:
         step_started_dt = _parse_iso_timestamp(step_started)
-        if step_started_dt and msg_dt < step_started_dt:
+        if step_started_dt and msg_dt + STALE_TOLERANCE < step_started_dt:
             logger.info(
                 f"Ignoring stale onboarding message for {phone_number}: msg_at={msg_dt.isoformat()} "
                 f"step_started={step_started_dt.isoformat()}"
             )
             return None
+
 
     # --- Skip handling ---
     if msg.lower() == "skip":
@@ -200,7 +206,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
             logger.info(f"User {phone_number} ended onboarding early at step {step} ({field})")
             update_data["registered"] = True
             update_data["registration_step"] = len(ONBOARDING_FLOW) + 1
-            update_data["onboarding_step_started_at"] = datetime.now(timezone.utc).isoformat()
+            update_data["onboarding_step_started_at"] = msg_dt.isoformat()
 
             try:
                 await _supabase_update_user(user["id"], update_data)
@@ -230,7 +236,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
     # Prepare next step metadata
     next_step = step + 1
     update_data["registration_step"] = next_step
-    update_data["onboarding_step_started_at"] = datetime.now(timezone.utc).isoformat()
+    update_data["onboarding_step_started_at"] = msg_dt.isoformat()
     if next_step > len(ONBOARDING_FLOW):
         update_data["registered"] = True
 
