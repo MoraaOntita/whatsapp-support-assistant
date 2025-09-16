@@ -187,54 +187,28 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
             )
             return None
 
-    # --- Global skip for optional steps (5–8) ---
-    if msg.lower() == "skip" and step >= 5:
-        logger.info(f"User {phone_number} skipped step {step} ({field})")
-        update_data[field] = None
-    else:
-        # normal validation...
-        if field == "email":
-            if not EMAIL_REGEX.match(msg):
-                return "That doesn't look like a valid email. Please try again."
-            update_data[field] = msg.lower()
-        elif field == "gender":
-            if msg.lower() not in {"male", "female", "other"}:
-                return "Please reply with Male, Female, or Other."
-            update_data[field] = msg.capitalize()
-        elif field == "consent_optional":
-            if msg.lower() not in {"okay", "skip"}:
-                return "Please reply with 'okay' to continue or 'skip' if you’d rather not."
-            update_data[field] = True if msg.lower() == "okay" else False
-        elif field == "num_children":
-            try:
-                update_data[field] = int(msg)
-            except ValueError:
-                return "Please provide a valid number for children."
-        elif field == "digital_concerns":
-            selections = [x.strip().lower() for x in msg.split(",")]
-            mapped = [DIGITAL_CONCERNS_MAP.get(x) for x in selections if x in DIGITAL_CONCERNS_MAP]
-            if not mapped:
-                return (
-                    "Please reply with at least one valid choice (a–g):\n"
-                    "a. Screen Addiction\n"
-                    "b. Online Safety\n"
-                    "c. AI Companions\n"
-                    "d. Cyberbullying\n"
-                    "e. Porn Exposure\n"
-                    "f. Mental Health\n"
-                    "g. Video Games"
-                )
-            update_data[field] = mapped
-        elif field == "parenting_style":
-            mapped = PARENTING_STYLE_MAP.get(msg.lower())
-            if not mapped:
-                return (
-                    "Invalid choice. Please reply with a, b, c, or d:\n"
-                    "a. Strict\nb. Lenient\nc. Balanced\nd. Curious and learning"
-                )
-            update_data[field] = mapped
+    # --- Skip handling ---
+    if msg.lower() == "skip":
+        if step <= 4:
+            # Mandatory steps cannot be skipped
+            return "This step is required to complete your registration. Please provide an answer."
         else:
-            update_data[field] = msg
+            # Steps 5–8 → end onboarding completely
+            logger.info(f"User {phone_number} ended onboarding early at step {step} ({field})")
+            update_data["registered"] = True
+            update_data["registration_step"] = len(ONBOARDING_FLOW) + 1
+            update_data["onboarding_step_started_at"] = datetime.now(timezone.utc).isoformat()
+
+            try:
+                await _supabase_update_user(user["id"], update_data)
+            except Exception:
+                logger.exception("Supabase update failed during skip-all")
+                raise HTTPException(status_code=500, detail="Database update error.")
+
+            return "Thanks for sharing what you could! 🎉 You’re now registered and can start chatting anytime."
+
+    # --- Save answer for mandatory steps ---
+    update_data[field] = msg
 
     # Prepare next step metadata
     next_step = step + 1
