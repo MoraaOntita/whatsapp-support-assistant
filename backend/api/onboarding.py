@@ -4,7 +4,9 @@ import asyncio
 from typing import Dict, Any, Optional, Union
 from fastapi import HTTPException
 from datetime import datetime, timezone
+from ..api.rag import retriever, generator
 from ..dependencies.supabase_client import supabase
+from ..dependencies.supabase_client import store_chat_history
 
 logger = logging.getLogger(__name__)
 
@@ -224,8 +226,40 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         logger.exception("Supabase update failed")
         raise HTTPException(status_code=500, detail="Database update error.")
 
-    # Return next question or completion
-    if next_step > len(ONBOARDING_FLOW):
-        return "Thanks for registering! I’m here to chat whenever you’re ready. What’s on your mind today?"
+    if step == len(ONBOARDING_FLOW):  # i.e. last step just completed
+        # Save the last answer (already in update_data)
+        update_data["registered"] = True
+        try:
+            await _supabase_update_user(user["id"], update_data)
+        except Exception:
+            logger.exception("Supabase update failed at final step")
+            raise HTTPException(status_code=500, detail="Database update error.")
+
+        # Generate reply with LLM
+        try:
+            matches = [{"content": f"User shared parenting challenges: {msg}", "source": "onboarding"}]
+            system_context = "You are a warm and empathetic parenting assistant. Respond to the parent’s concerns kindly and supportively."
+            answer = await generator.generate(
+                query=msg,
+                matches=matches,
+                system_context=system_context
+            )
+        except Exception as e:
+            logger.exception(f"LLM failed on final onboarding step for {phone_number}: {e}")
+            answer = "Thanks for sharing! I’ll be here whenever you want to chat more."
+
+        # Optionally also store the LLM answer in chat history
+        asyncio.create_task(
+            store_chat_history(
+                user_id=user["id"],
+                phone_number=phone_number,
+                query=msg,
+                answer=answer,
+                source="onboarding"
+            )
+        )
+
+        return answer
+
     else:
         return ONBOARDING_FLOW[next_step]["question"]
