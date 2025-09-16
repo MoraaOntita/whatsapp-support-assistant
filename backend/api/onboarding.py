@@ -193,7 +193,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
             # Mandatory steps cannot be skipped
             return "This step is required to complete your registration. Please provide an answer."
         else:
-            # Steps 5–8 → end onboarding completely
+            # Steps 4–8 → end onboarding completely
             logger.info(f"User {phone_number} ended onboarding early at step {step} ({field})")
             update_data["registered"] = True
             update_data["registration_step"] = len(ONBOARDING_FLOW) + 1
