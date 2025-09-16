@@ -189,7 +189,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
 
     # --- Skip handling ---
     if msg.lower() == "skip":
-        if step <= 4:
+        if step <= 3:
             # Mandatory steps cannot be skipped
             return "This step is required to complete your registration. Please provide an answer."
         else:

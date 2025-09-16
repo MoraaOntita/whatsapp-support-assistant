@@ -1,45 +1,48 @@
 import os
-import httpx
 import logging
 from fastapi import Request, HTTPException
-from typing import Optional
+from jose import JWTError, jwt
+
+from .supabase_client import supabase
 
 logger = logging.getLogger(__name__)
 
-SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY")
-
-
-async def _validate_token(token: str) -> dict:
-    """Helper to validate a Supabase JWT token and return user info."""
-    async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.get(
-            f"{SUPABASE_URL}/auth/v1/user",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "apikey": SUPABASE_ANON_KEY,
-            },
-        )
-    if res.status_code != 200:
-        raise HTTPException(status_code=401, detail="Invalid token")
-    return res.json()
+SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError("JWT_SECRET_KEY environment variable not set")
+ALGORITHM = "HS256"
 
 
 async def get_current_user(request: Request) -> dict:
-    """Strict mode – require valid token, used for web requests."""
+    """Require a valid JWT from either Authorization header or cookie."""
+    token = None
+
+    # 1. Check Authorization header
     auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
+    if auth_header and auth_header.startswith("Bearer "):
+        token = auth_header.split(" ", 1)[1]
+
+    # 2. If no header, try cookie
+    if not token:
+        token = request.cookies.get("access_token")
+
+    if not token:
         raise HTTPException(status_code=401, detail="Missing or invalid token")
 
-    token = auth_header.split(" ")[1]
-    return await _validate_token(token)
+    try:
+        # Decode JWT
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id: str = payload.get("sub")
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Invalid token payload")
 
+        # Fetch user from Supabase including personalization fields (new)
+        res = supabase.table("users").select("id, email, full_name, children_info").eq("id", user_id).execute()
+        if not res.data:
+            raise HTTPException(status_code=401, detail="User not found")
 
-async def get_current_user_optional(request: Request) -> Optional[dict]:
-    """Optional mode – allow missing token (used for WhatsApp)."""
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        return None
+        return res.data[0]  # new fields are now available in user dict
 
-    token = auth_header.split(" ")[1]
-    return await _validate_token(token)
+    except JWTError as e:
+        logger.error(f"JWT decode error: {e}")
+        raise HTTPException(status_code=401, detail="Token is invalid or expired")
