@@ -187,23 +187,23 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         
         if step_started_dt:
             time_diff = (msg_dt - step_started_dt).total_seconds()
-            if time_diff > 300:  # e.g. 5 minutes
-
+            if time_diff < -10:
+                # msg came BEFORE step started (should never happen)
                 logger.warning(
-                    f"Ignoring message as stale. msg_at={msg_dt.isoformat()} "
-                    f"step_started={step_started_dt.isoformat()} "
-                    f"diff={time_diff} seconds"
+                    f"User message came before onboarding step started (clock skew?). msg={msg_dt.isoformat()}, step_started={step_started_dt.isoformat()}, diff={time_diff}s"
                 )
+                return None
+            elif time_diff > 86400:
+                # msg came way too late (over 24h)
                 logger.warning(
-                    f"User input ignored as stale: phone={phone_number}, "
-                    f"user_message='{user_message}', msg_time={msg_dt}, "
-                    f"step_started={step_started_dt}"
+                    f"Stale onboarding message: msg={msg_dt.isoformat()}, step_started={step_started_dt.isoformat()}, diff={time_diff}s"
                 )
                 return None
         else:
             logger.warning(f"Failed to parse step_started timestamp for {phone_number}. Proceeding anyway.")
     else:
         logger.warning(f"Missing onboarding_step_started_at for {phone_number}. Proceeding anyway.")
+
 
 
     # --- Skip handling ---
