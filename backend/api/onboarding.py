@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from ..api.rag import retriever, generator
 from ..dependencies.supabase_client import supabase
 from ..dependencies.supabase_client import store_chat_history
+from ..api.whatsapp import markdown_to_whatsapp
 
 logger = logging.getLogger(__name__)
 
@@ -240,8 +241,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         logger.exception("Supabase update failed")
         raise HTTPException(status_code=500, detail="Database update error.")
 
-    if step == len(ONBOARDING_FLOW):  # i.e. last step just completed
-        # Save the last answer (already in update_data)
+    if step == len(ONBOARDING_FLOW):  # last step
         update_data["registered"] = True
         try:
             await _supabase_update_user(user["id"], update_data)
@@ -258,11 +258,13 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
                 matches=matches,
                 system_context=system_context
             )
+            # sanitize markdown like WhatsApp
+            answer = markdown_to_whatsapp(answer)
         except Exception as e:
             logger.exception(f"LLM failed on final onboarding step for {phone_number}: {e}")
             answer = "Thanks for sharing! I’ll be here whenever you want to chat more."
 
-        # Optionally also store the LLM answer in chat history
+        # Store LLM response
         asyncio.create_task(
             store_chat_history(
                 user_id=user["id"],
@@ -274,6 +276,3 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         )
 
         return answer
-
-    else:
-        return ONBOARDING_FLOW[next_step]["question"]
