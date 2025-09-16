@@ -20,21 +20,21 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     1: {
         "field": "email",
         "question": (
-            "Hey! I’m your parenting support, and I’d love to get to know you better. "
-            "Could you share your *Email Address*? This will help us sign you in and give you a better experience!"
+            "Hello! I’m your digital parenting support, "
+            "Before we start could you share your Email Address? This will help us offer you personalized resources!"
         ),
     },
     2: {
         "field": "first_name",
         "question": (
-            "Yay, thank you! My name is Sav. "
+            "Lovely to meet you! My name is Sav. "
             "How would you like me to address you?"
         ),
     },
     3: {
         "field": "gender",
         "question": (
-            "To get to know you even better, what’s your *Gender*? "
+            "To get to know you even better, what’s your Gender? "
             "You can choose Male, Female, or Other."
         ),
     },
@@ -42,7 +42,7 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
         "field": "consent_optional",
         "question": (
             "For the other questions, feel free to *skip* any if you want — it’s totally okay! 😊\n\n"
-            "But if you give them a try, I’ll create a more personalized and helpful experience for you. "
+            "But you can skip at any time by just typing 'skip,' and from there, you can ask me anything! "
             "You can skip at any time by just typing 'skip,' and from there, you can ask me anything!\n\n"
             "If you’re okay to go, just type *okay* and we’ll proceed. Totally up to you!"
         ),
@@ -50,15 +50,14 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     5: {
         "field": "num_children",
         "question": (
-            "I personally don’t have kids, but maybe you do? "
-            "If so, how many wonderful little ones are keeping you busy these days?"
+            "How many children do you have? "
         ),
     },
     6: {
         "field": "digital_concerns",
         "question": (
             "I’d love to hear about your top *Digital Concerns* for your kids. "
-            "Pick any that come to mind (e.g., a,c,f):\n"
+            "Pick any or all that come to mind (e.g., a,c,f):\n"
             "a. Screen Addiction\n"
             "b. Online Safety\n"
             "c. AI Companions\n"
@@ -71,7 +70,7 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     7: {
         "field": "parenting_style",
         "question": (
-            "How would you describe your *Parenting Style*? Just pick what feels closest:\n"
+            "How would you describe your *Parenting Style*? Just pick what feels closest:(e.g., a,b,c or d)\n"
             "a. Strict\nb. Lenient\nc. Balanced\nd. Curious and learning"
         ),
     },
