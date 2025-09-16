@@ -186,8 +186,9 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         step_started_dt = _parse_iso_timestamp(step_started)
         
         if step_started_dt:
-            time_diff = (step_started_dt - msg_dt).total_seconds()
-            if time_diff > 5:
+            time_diff = (msg_dt - step_started_dt).total_seconds()
+            if time_diff > 300:  # e.g. 5 minutes
+
                 logger.warning(
                     f"Ignoring message as stale. msg_at={msg_dt.isoformat()} "
                     f"step_started={step_started_dt.isoformat()} "
