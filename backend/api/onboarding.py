@@ -29,7 +29,7 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     2: {
         "field": "first_name",
         "question": (
-            "Lovely to meet you! My name is Sav. "
+            "Lovely to meet you! My name is Savvy. "
             "How would you like me to address you?"
         ),
     },
@@ -209,8 +209,22 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
 
             return "Thanks for sharing what you could! 🎉 You’re now registered and can start chatting anytime."
 
-    # --- Save answer for mandatory steps ---
-    update_data[field] = msg
+    if step == 6:  # digital_concerns is a Postgres array column
+        codes = [x.strip().lower() for x in msg.split(",") if x.strip()]
+        choices = [DIGITAL_CONCERNS_MAP[c] for c in codes if c in DIGITAL_CONCERNS_MAP]
+        if not choices:
+            return "Please pick at least one valid concern (e.g., 'c,a,f')."
+        update_data[field] = choices
+
+    elif step == 7:  # parenting_style is single-choice
+        choice = msg.strip().lower()
+        if choice in PARENTING_STYLE_MAP:
+            update_data[field] = PARENTING_STYLE_MAP[choice]
+        else:
+            return "Please pick one valid option (a, b, c, or d)."
+
+    else:
+        update_data[field] = msg
 
     # Prepare next step metadata
     next_step = step + 1
