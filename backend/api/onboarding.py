@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from ..api.rag import retriever, generator
 from ..dependencies.supabase_client import supabase
 from ..dependencies.supabase_client import store_chat_history
-from ..api.whatsapp import markdown_to_whatsapp
+from ..utils.whatsapp_utils import markdown_to_whatsapp
 
 logger = logging.getLogger(__name__)
 

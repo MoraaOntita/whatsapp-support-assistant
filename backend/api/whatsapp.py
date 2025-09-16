@@ -19,6 +19,7 @@ from ..utils.personalization import build_personalized_context, format_greeting
 from ai_layer.rag.generation.prompts import build_messages
 from fastapi.responses import PlainTextResponse
 from datetime import datetime, timezone
+from ..utils.whatsapp_utils import markdown_to_whatsapp
 
 
 from dotenv import load_dotenv
@@ -89,15 +90,6 @@ def is_emoji_only(text: str) -> bool:
         return False
     emoji_clusters = regex.findall(r'\X', text)
     return all(cluster in emoji.EMOJI_DATA for cluster in emoji_clusters)
-
-def markdown_to_whatsapp(md_text: str) -> str:
-    md_text = re.sub(r"^#{1,6}\s*(.+)$", r"*\1*", md_text, flags=re.MULTILINE)
-    md_text = re.sub(r"^\s*[-*+]\s+", "• ", md_text, flags=re.MULTILINE)
-    md_text = re.sub(r"^\s*(\d+)\.\s+", r"\1. ", md_text, flags=re.MULTILINE)
-    md_text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", md_text)
-    md_text = re.sub(r"__(.+?)__", r"_\1_", md_text)
-    md_text = re.sub(r"\n{3,}", "\n\n", md_text)
-    return md_text.strip()
 
 # -------------------- Message (Text) Handlers --------------------
 async def handle_text_message(phone_number: str, text: str, user_profile: dict) -> str:
