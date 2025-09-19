@@ -188,7 +188,19 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
     step_started = user.get("onboarding_step_started_at")
     if step_started:
         step_started_dt = _parse_iso_timestamp(step_started)
+
         if step_started_dt:
+            # Normalize both timestamps to UTC
+            if msg_dt.tzinfo is None:
+                msg_dt = msg_dt.replace(tzinfo=timezone.utc)
+            else:
+                msg_dt = msg_dt.astimezone(timezone.utc)
+
+            if step_started_dt.tzinfo is None:
+                step_started_dt = step_started_dt.replace(tzinfo=timezone.utc)
+            else:
+                step_started_dt = step_started_dt.astimezone(timezone.utc)
+
             # Compute how far msg_dt is from step_started_dt
             delta = msg_dt - step_started_dt
 
