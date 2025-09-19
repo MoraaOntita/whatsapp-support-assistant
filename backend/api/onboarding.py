@@ -180,7 +180,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
 
     # Already registered
     if user.get("registered"):
-        return "You are already registered. You can now chat freely with the bot."
+        return "You are already registered. You can now chat freely with the Savvy."
 
     step = user.get("registration_step", 1)
     field = ONBOARDING_FLOW[step]["field"]
@@ -204,23 +204,12 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
             else:
                 step_started_dt = step_started_dt.astimezone(timezone.utc)
 
-            # Compute how far msg_dt is from step_started_dt
-            delta = msg_dt - step_started_dt
+            # No stale check anymore – we always accept the message
+            logger.debug(
+                f"Processing onboarding message for {phone_number}: "
+                f"msg_at={msg_dt.isoformat()} step_started={step_started_dt.isoformat()}"
+            )
 
-            if delta < -STALE_TOLERANCE:
-                # msg is too far in the past compared to step start
-                logger.info(
-                    f"Ignoring stale onboarding message for {phone_number}: "
-                    f"msg_at={msg_dt.isoformat()} step_started={step_started_dt.isoformat()} delta={delta}"
-                )
-                return None
-
-            if delta < timedelta(seconds=0):
-                # msg slightly before step start → accept but warn
-                logger.warning(
-                    f"Message for {phone_number} slightly before step start "
-                    f"(processing anyway): msg_at={msg_dt.isoformat()} step_started={step_started_dt.isoformat()} delta={delta}"
-                )
 
     # --- Skip handling ---
     if msg.lower() == "skip":
@@ -308,3 +297,10 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         )
 
         return answer
+    # --- Not finished → return next question ---
+    if next_step <= len(ONBOARDING_FLOW):
+        return ONBOARDING_FLOW[next_step]["question"]
+
+    # Safety fallback
+    return "Thanks for registering! You can now chat freely with the Savvy."
+    
