@@ -189,23 +189,23 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
     if step_started:
         step_started_dt = _parse_iso_timestamp(step_started)
         if step_started_dt:
-            # Case 1: Message is too old compared to when the step started → ignore
-            if msg_dt < step_started_dt - STALE_TOLERANCE:
+            # Compute how far msg_dt is from step_started_dt
+            delta = msg_dt - step_started_dt
+
+            if delta < -STALE_TOLERANCE:
+                # msg is too far in the past compared to step start
                 logger.info(
-                    f"Ignoring stale onboarding message (too old) for {phone_number}: "
-                    f"msg_at={msg_dt.isoformat()} step_started={step_started_dt.isoformat()}"
+                    f"Ignoring stale onboarding message for {phone_number}: "
+                    f"msg_at={msg_dt.isoformat()} step_started={step_started_dt.isoformat()} delta={delta}"
                 )
                 return None
 
-            # Case 2: Message is slightly before or after step start → accept but log
-            if msg_dt < step_started_dt:
+            if delta < timedelta(seconds=0):
+                # msg slightly before step start → accept but warn
                 logger.warning(
-                    f"Message for {phone_number} arrived slightly before step start "
-                    f"(processing anyway): msg_at={msg_dt.isoformat()} step_started={step_started_dt.isoformat()}"
+                    f"Message for {phone_number} slightly before step start "
+                    f"(processing anyway): msg_at={msg_dt.isoformat()} step_started={step_started_dt.isoformat()} delta={delta}"
                 )
-
-
-
 
     # --- Skip handling ---
     if msg.lower() == "skip":
