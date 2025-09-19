@@ -135,6 +135,12 @@ def _parse_iso_timestamp(iso_str: str) -> Optional[datetime]:
     except Exception as e:
         logger.debug(f"Could not parse ISO timestamp '{iso_str}': {e}")
         return None
+    
+def parse_whatsapp_ts(ts: Union[str, int]) -> datetime:
+    """
+    Convert WhatsApp webhook `ts` (epoch seconds) to a timezone-aware UTC datetime.
+    """
+    return datetime.fromtimestamp(int(ts), tz=timezone.utc)
 
 
 async def handle_onboarding(phone_number: str, user_message: str, message_datetime: Optional[datetime]) -> Optional[str]:
@@ -150,13 +156,10 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
     user = res.data[0] if getattr(res, "data", None) else None
 
     # normalize timestamp: if missing, treat as "now" (don't mark as stale)
-    if message_datetime is None:
-        msg_dt = datetime.now(timezone.utc)
-    else:
-        # Ensure it's a datetime object, else convert or raise
-        if not isinstance(message_datetime, datetime):
-            raise ValueError("message_datetime must be a datetime object or None")
-        msg_dt = message_datetime
+    if not isinstance(message_datetime, datetime):
+        raise ValueError("message_datetime must be a datetime object")
+    msg_dt = message_datetime
+
 
     # Step 1: New user
     if not user:
