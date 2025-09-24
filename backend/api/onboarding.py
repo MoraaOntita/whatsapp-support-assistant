@@ -289,7 +289,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         validated = validator(msg)
         if validated is None:
             error_msg = STEP_ERROR_MESSAGES.get(step, "Sorry, I didn’t understand that.")
-            return f"{error_msg}\n\n{ONBOARDING_FLOW[step]['question']}"
+            return error_msg
         update_data[field] = validated
     else:
         update_data[field] = msg
