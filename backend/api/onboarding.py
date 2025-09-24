@@ -142,6 +142,55 @@ def parse_whatsapp_ts(ts: Union[str, int]) -> datetime:
     """
     return datetime.fromtimestamp(int(ts), tz=timezone.utc)
 
+# -----------------------------
+# Validators
+# -----------------------------
+def validate_email(value: str) -> Optional[str]:
+    if EMAIL_REGEX.match(value.strip()):
+        return value.strip()
+    return None
+
+def validate_gender(value: str) -> Optional[str]:
+    val = value.strip().lower()
+    if val in {"male", "female", "other"}:
+        return val.capitalize()
+    return None
+
+def validate_num_children(value: str) -> Optional[int]:
+    try:
+        num = int(value.strip())
+        if 0 <= num <= 20:  # reasonable limit
+            return num
+    except ValueError:
+        pass
+    return None
+
+def validate_digital_concerns(value: str) -> Optional[list]:
+    codes = [x.strip().lower() for x in value.split(",") if x.strip()]
+    choices = [DIGITAL_CONCERNS_MAP[c] for c in codes if c in DIGITAL_CONCERNS_MAP]
+    return choices if choices else None
+
+def validate_parenting_style(value: str) -> Optional[str]:
+    choice = value.strip().lower()
+    return PARENTING_STYLE_MAP.get(choice)
+
+
+VALIDATORS = {
+    1: validate_email,
+    3: validate_gender,
+    5: validate_num_children,
+    6: validate_digital_concerns,
+    7: validate_parenting_style,
+}
+
+STEP_ERROR_MESSAGES = {
+    1: "That doesn’t look like a valid email. Please enter a correct email address (e.g., name@example.com).",
+    3: "Please select a valid gender: Male, Female, or Other.",
+    5: "Please enter a valid number of children (0–20).",
+    6: "Please pick at least one valid concern (e.g., 'a,c,f').",
+    7: "Please pick one valid parenting style option (a, b, c, or d).",
+}
+
 
 async def handle_onboarding(phone_number: str, user_message: str, message_datetime: Optional[datetime]) -> Optional[str]:
     """
@@ -231,22 +280,20 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
 
             return "Thanks for sharing what you could! 🎉 You’re now registered and can start chatting anytime."
 
-    if step == 6:  # digital_concerns is a Postgres array column
-        codes = [x.strip().lower() for x in msg.split(",") if x.strip()]
-        choices = [DIGITAL_CONCERNS_MAP[c] for c in codes if c in DIGITAL_CONCERNS_MAP]
-        if not choices:
-            return "Please pick at least one valid concern (e.g., 'c,a,f')."
-        update_data[field] = choices
+    # -----------------------------
+    # Step-specific validation
+    # -----------------------------
 
-    elif step == 7:  # parenting_style is single-choice
-        choice = msg.strip().lower()
-        if choice in PARENTING_STYLE_MAP:
-            update_data[field] = PARENTING_STYLE_MAP[choice]
-        else:
-            return "Please pick one valid option (a, b, c, or d)."
-
+    validator = VALIDATORS.get(step)
+    if validator:
+        validated = validator(msg)
+        if validated is None:
+            error_msg = STEP_ERROR_MESSAGES.get(step, "Sorry, I didn’t understand that.")
+            return f"{error_msg}\n\n{ONBOARDING_FLOW[step]['question']}"
+        update_data[field] = validated
     else:
         update_data[field] = msg
+
 
     # Prepare next step metadata
     next_step = step + 1
