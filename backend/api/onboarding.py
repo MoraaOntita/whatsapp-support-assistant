@@ -25,6 +25,21 @@ EMAIL_REGEX = re.compile(r"^[^@]+@[^@]+\.[^@]+$")
 # Onboarding steps (8 steps)
 # -----------------------------
 ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
+    0: {
+        "field": "consent",
+        "question": (
+            "👋 Hello! I’m your *Digital Savvy Parenting AI Coach*, here to guide and support you where I can.\n\n"
+            "*Data Privacy Notice*\n"
+            "Your privacy matters to us. The details you share (like your email, parenting style, or concerns) "
+            "are collected only to personalize your experience and provide better support. "
+            "We will never sell or misuse your information, and you are always free to skip questions or ask for your data "
+            "to be removed at any time.\n\n"
+            "*Consent*\n"
+            "By replying with *okay*, you agree with our Data Privacy Notice and consent to the collection and use of your "
+            "information in line with best privacy practices."
+        ),
+    },
+
     1: {
         "field": "email",
         "question": (
@@ -145,6 +160,11 @@ def parse_whatsapp_ts(ts: Union[str, int]) -> datetime:
 # -----------------------------
 # Validators
 # -----------------------------
+def validate_consent(value: str) -> Optional[str]:
+    if value.strip().lower() in {"ok", "okay", "consent", "yes"}:
+        return "consented"
+    return None
+
 def validate_email(value: str) -> Optional[str]:
     if EMAIL_REGEX.match(value.strip()):
         return value.strip()
@@ -176,6 +196,7 @@ def validate_parenting_style(value: str) -> Optional[str]:
 
 
 VALIDATORS = {
+    0: validate_consent,
     1: validate_email,
     3: validate_gender,
     5: validate_num_children,
@@ -184,6 +205,7 @@ VALIDATORS = {
 }
 
 STEP_ERROR_MESSAGES = {
+    0: "Please type *okay* to continue and give your consent.",
     1: "That doesn’t look like a valid email. Please enter a correct email address (e.g., name@example.com).",
     3: "Please select a valid gender: Male, Female, or Other.",
     5: "Please enter a valid number of children (0–20).",
@@ -217,7 +239,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
             await _supabase_insert_user(
                 {
                     "phone_number": phone_number,
-                    "registration_step": 1,
+                    "registration_step": 0,
                     "registered": False,
                     "onboarding_step_started_at": msg_dt.isoformat(),
                 }
@@ -225,7 +247,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         except Exception:
             logger.exception("Supabase insert failed")
             raise HTTPException(status_code=500, detail="Database error.")
-        return ONBOARDING_FLOW[1]["question"]
+        return ONBOARDING_FLOW[0]["question"]
 
     # Already registered
     if user.get("registered"):
