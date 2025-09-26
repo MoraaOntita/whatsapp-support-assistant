@@ -28,7 +28,7 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     0: {
         "field": "consent",
         "question": (
-            "👋 Hello! I’m your *Digital Savvy Parenting AI Coach*, here to guide and support you where I can.\n\n"
+            "👋 Hello! I’m your *Digital Sav Parenting AI Coach*, here to guide and support you where I can.\n\n"
             "*Data Privacy Notice*\n"
             "Your privacy matters to us. The details you share (like your email, parenting style, or concerns) "
             "are collected only to personalize your experience and provide better support. "
@@ -50,7 +50,7 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     2: {
         "field": "first_name",
         "question": (
-            "Lovely to meet you! My name is Savvy. "
+            "Lovely to meet you! My name is Sav. "
             "How would you like me to address you?"
         ),
     },
@@ -367,9 +367,9 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
 
         return answer
     # --- Not finished → return next question ---
-    if next_step <= len(ONBOARDING_FLOW):
+    if next_step < len(ONBOARDING_FLOW):
         return ONBOARDING_FLOW[next_step]["question"]
 
     # Safety fallback
-    return "Thanks for registering! You can now chat freely with the Savvy."
+    return "Thanks for registering! You can now chat freely with the Sav."
     
