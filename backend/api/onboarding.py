@@ -286,48 +286,19 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
             # Mandatory steps cannot be skipped
             return "This step is required to complete your registration. Please provide an answer."
         else:
-            # For optional steps, treat skip as empty response
-            logger.info(f"User {phone_number} skipped step {step} ({field})")
-            update_data[field] = None  # or "skipped"
-            next_step = step + 1
-            update_data["registration_step"] = next_step
+            # Steps 4–8 → end onboarding completely
+            logger.info(f"User {phone_number} ended onboarding early at step {step} ({field})")
+            update_data["registered"] = True
+            update_data["registration_step"] = len(ONBOARDING_FLOW) + 1
             update_data["onboarding_step_started_at"] = msg_dt.isoformat()
-
-            if next_step > len(ONBOARDING_FLOW) - 1:
-                # reached last step → mark as registered and trigger LLM
-                update_data["registered"] = True
 
             try:
                 await _supabase_update_user(user["id"], update_data)
             except Exception:
-                logger.exception("Supabase update failed during skip")
+                logger.exception("Supabase update failed during skip-all")
                 raise HTTPException(status_code=500, detail="Database update error.")
 
-            # If skipping the final step, still go to LLM with empty challenges
-            if step == len(ONBOARDING_FLOW) - 1:
-                msg = "I don't have any challenges to share right now."
-                matches = [{"content": f"User shared parenting challenges: {msg}", "source": "onboarding"}]
-                system_context = "You are a warm and empathetic parenting assistant. Respond kindly and supportively."
-                try:
-                    answer = await generator.generate(query=msg, matches=matches, system_context=system_context)
-                    answer = markdown_to_whatsapp(answer)
-                except Exception as e:
-                    logger.exception(f"LLM failed on skip final step for {phone_number}: {e}")
-                    answer = "Thanks for sharing! I’ll be here whenever you want to chat more."
-
-                asyncio.create_task(
-                    store_chat_history(
-                        user_id=user["id"],
-                        phone_number=phone_number,
-                        query=msg,
-                        answer=answer,
-                        source="onboarding"
-                    )
-                )
-                return answer
-
-            # otherwise → continue to next step
-            return ONBOARDING_FLOW[next_step]["question"]
+            return "Thanks for sharing what you could! 🎉 You’re now registered and can start chatting anytime."
 
     # -----------------------------
     # Step-specific validation
@@ -358,7 +329,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         logger.exception("Supabase update failed")
         raise HTTPException(status_code=500, detail="Database update error.")
 
-    if step == len(ONBOARDING_FLOW) - 1:
+    if step == len(ONBOARDING_FLOW):  # last step
         update_data["registered"] = True
         try:
             await _supabase_update_user(user["id"], update_data)
@@ -393,4 +364,9 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         )
 
         return answer
-    
+    # --- Not finished → return next question ---
+    if next_step < len(ONBOARDING_FLOW):
+        return ONBOARDING_FLOW[next_step]["question"]
+
+    # Safety fallback
+    return "Thanks for registering! You can now chat freely with the Sav."
