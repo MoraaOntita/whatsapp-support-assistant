@@ -28,7 +28,7 @@ ONBOARDING_FLOW: Dict[int, Dict[str, Any]] = {
     0: {
         "field": "consent",
         "question": (
-            "👋 Hello! I’m your *Digital Sav Parenting AI Coach*, here to guide and support you where I can.\n\n"
+            "👋 Hello! I’m your *Digital Savvy Parenting AI Coach*, here to guide and support you where I can.\n\n"
             "*Data Privacy Notice*\n"
             "Your privacy matters to us. The details you share (like your email, parenting style, or concerns) "
             "are collected only to personalize your experience and provide better support. "
@@ -249,7 +249,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
 
     # Already registered
     if user.get("registered"):
-        return "You are already registered. You can now chat freely with the Savvy."
+        return "You are already registered. You can now chat freely with the Sav."
 
     step = user.get("registration_step", 1)
     field = ONBOARDING_FLOW[step]["field"]
@@ -319,25 +319,19 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
     next_step = step + 1
     update_data["registration_step"] = next_step
     update_data["onboarding_step_started_at"] = msg_dt.isoformat()
-    if next_step > len(ONBOARDING_FLOW):
-        update_data["registered"] = True
 
-    try:
-        await _supabase_update_user(user["id"], update_data)
-        logger.info(f"User {phone_number} completed step {step}: {field}={update_data.get(field)}")
-    except Exception:
-        logger.exception("Supabase update failed")
-        raise HTTPException(status_code=500, detail="Database update error.")
-
-    if step == len(ONBOARDING_FLOW):  # last step
+    if step == len(ONBOARDING_FLOW):  # Step 8 (final step)
         update_data["registered"] = True
+        update_data[field] = msg  # Save user's free-text response
+
         try:
             await _supabase_update_user(user["id"], update_data)
+            logger.info(f"User {phone_number} completed final onboarding step: {field}={msg}")
         except Exception:
             logger.exception("Supabase update failed at final step")
             raise HTTPException(status_code=500, detail="Database update error.")
 
-        # Generate reply with LLM
+        # --- LLM response generation ---
         try:
             matches = [{"content": f"User shared parenting challenges: {msg}", "source": "onboarding"}]
             system_context = "You are a warm and empathetic parenting assistant. Respond to the parent’s concerns kindly and supportively."
@@ -346,13 +340,12 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
                 matches=matches,
                 system_context=system_context
             )
-            # sanitize markdown like WhatsApp
             answer = markdown_to_whatsapp(answer)
         except Exception as e:
             logger.exception(f"LLM failed on final onboarding step for {phone_number}: {e}")
             answer = "Thanks for sharing! I’ll be here whenever you want to chat more."
 
-        # Store LLM response
+        # --- Store in chat history ---
         asyncio.create_task(
             store_chat_history(
                 user_id=user["id"],
@@ -364,9 +357,18 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
         )
 
         return answer
-    # --- Not finished → return next question ---
-    if next_step < len(ONBOARDING_FLOW):
-        return ONBOARDING_FLOW[next_step]["question"]
 
-    # Safety fallback
-    return "Thanks for registering! You can now chat freely with the Sav."
+    else:
+        # Only update user and move to next step *if not* final step
+        try:
+            await _supabase_update_user(user["id"], update_data)
+            logger.info(f"User {phone_number} completed step {step}: {field}={update_data.get(field)}")
+        except Exception:
+            logger.exception("Supabase update failed")
+            raise HTTPException(status_code=500, detail="Database update error.")
+
+        # --- Not finished → return next question ---
+        if next_step < len(ONBOARDING_FLOW):
+            return ONBOARDING_FLOW[next_step]["question"]
+
+        return "Thanks for registering! You can now chat freely with the Sav."
