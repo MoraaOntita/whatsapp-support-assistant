@@ -320,7 +320,7 @@ async def handle_onboarding(phone_number: str, user_message: str, message_dateti
     update_data["registration_step"] = next_step
     update_data["onboarding_step_started_at"] = msg_dt.isoformat()
 
-    if step == len(ONBOARDING_FLOW):  # Step 8 (final step)
+    if step == len(ONBOARDING_FLOW) - 1:  # Step 8 (final step)
         update_data["registered"] = True
         update_data[field] = msg  # Save user's free-text response
 
