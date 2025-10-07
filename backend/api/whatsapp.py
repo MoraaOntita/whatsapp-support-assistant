@@ -91,6 +91,23 @@ def is_emoji_only(text: str) -> bool:
     emoji_clusters = regex.findall(r'\X', text)
     return all(cluster in emoji.EMOJI_DATA for cluster in emoji_clusters)
 
+def format_message_for_whatsapp(text: str) -> str:
+    """Ensure URLs are plain-text clickable for WhatsApp."""
+    if not text:
+        return ""
+
+    # Convert Markdown links [text](url) → url
+    text = re.sub(r'\[([^\]]+)\]\((https?://[^\s]+)\)', r'\2', text)
+
+    # Convert HTML <a href="url">text</a> → url
+    text = re.sub(r'<a\s+href=["\'](https?://[^"\']+)["\'][^>]*>.*?</a>', r'\1', text)
+
+    # Add spacing to isolate URLs so WhatsApp detects them
+    text = re.sub(r'(https?://[^\s]+)', r'\1 ', text)
+
+    return text.strip()
+
+
 # -------------------- Message (Text) Handlers --------------------
 async def handle_text_message(phone_number: str, text: str, user_profile: dict) -> str:
     if text.lower() in ["hi", "hello", "hey"]:
@@ -283,8 +300,12 @@ async def process_incoming_message(payload: dict):
                     else:
                         answer = await handle_text_message(phone_number, text, user_profile)
 
+                    # Convert markdown → WhatsApp, then clean links for clickability
                     whatsapp_answer = markdown_to_whatsapp(answer)
+                    whatsapp_answer = format_message_for_whatsapp(whatsapp_answer)
+
                     await send_whatsapp_text(phone_number, whatsapp_answer)
+
                     # mark processed now
                     await set_cache(last_ts_key, msg_ts, ttl=3600)
 
