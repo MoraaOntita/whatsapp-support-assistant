@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 import logging
 
 from ..models import QueryRequest, QueryResponse
@@ -83,3 +83,28 @@ async def rag_query(request: QueryRequest, user=Depends(get_current_user)):
     except Exception as e:
         logger.exception(f"Error processing query '{request.query}': {e}")
         raise HTTPException(status_code=500, detail="Internal server error")
+
+@router.get("/history")
+async def get_chat_history(user_id: str = Query(..., description="User ID")):
+    """
+    Fetch all chat history for a user from Supabase.
+    """
+    try:
+        from ..dependencies.supabase_client import supabase
+
+        # Fetch chat history
+        res = supabase.table("chat_history").select("*").eq("user_id", user_id).order("created_at", desc=False).execute()
+        if res.error:
+            return {"history": []}
+
+        history = [
+            {"query": row["query"], "answer": row["answer"], "created_at": row["created_at"]}
+            for row in res.data
+        ]
+        return {"history": history}
+
+    except Exception as e:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.exception(f"Failed to fetch chat history: {e}")
+        return {"history": []}
